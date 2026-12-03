@@ -19,7 +19,8 @@ enum class ESegmentShape : uint8
 /**
  * Sci-fi resource bar for the HUD: a thin frame with an optional label in its top edge and a row of
  * segments. Full segments use the fill color, empty ones a faint version of it, and the segment that
- * holds the current value fades in between.
+ * holds the current value fades in between. With bContinuous it is one bar that shrinks with the value,
+ * optionally with a color gradient.
  *
  * It is a UProgressBar, so code that fills a progress bar (SetPercent, SetFillColorAndOpacity) works
  * unchanged. Turn an existing progress bar into one with "Replace With > Segmented Bar" in the designer.
@@ -39,6 +40,20 @@ public:
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Segments", meta = (ClampMin = "0"))
 	float SegmentGap = 3.f;
+
+	// One bar that shrinks with the value instead of segments (SegmentCount, SegmentGap and SegmentShape are ignored).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Segments")
+	bool bContinuous = false;
+
+	// Continuous bar: color at the right end of the full bar; the fill fades from the fill color to it.
+	// Alpha 0 = no gradient.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Segments", meta = (EditCondition = "bContinuous"))
+	FLinearColor GradientEndColor = FLinearColor::Transparent;
+
+	// The shown value follows the real one at this speed (bar lengths per second), so it glides instead of jumping.
+	// 0 = follows immediately.
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Segments", meta = (ClampMin = "0"))
+	float FillFollowSpeed = 0.f;
 
 	// Opacity of the fill color for empty segments.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Segments", meta = (ClampMin = "0", ClampMax = "1"))

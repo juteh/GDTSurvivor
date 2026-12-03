@@ -33,6 +33,7 @@ void UPlayerHUDWidget::NativeDestruct()
 	if (APlayerSpaceShipPawn* Ship = BoundShip.Get())
 	{
 		Ship->OnWeaponChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleWeaponChanged);
+		Ship->OnBoostEnergyChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleBoostEnergyChanged);
 	}
 
 	if (APlayerController* PlayerController = GetOwningPlayer())
@@ -50,11 +51,14 @@ void UPlayerHUDWidget::HandlePawnChanged(APawn* NewPawn)
 	if (APlayerSpaceShipPawn* OldShip = BoundShip.Get())
 	{
 		OldShip->OnWeaponChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleWeaponChanged);
+		OldShip->OnBoostEnergyChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleBoostEnergyChanged);
 	}
 	BoundShip = Cast<APlayerSpaceShipPawn>(NewPawn);
 	if (APlayerSpaceShipPawn* Ship = BoundShip.Get())
 	{
 		Ship->OnWeaponChanged.AddUniqueDynamic(this, &UPlayerHUDWidget::HandleWeaponChanged);
+		Ship->OnBoostEnergyChanged.AddUniqueDynamic(this, &UPlayerHUDWidget::HandleBoostEnergyChanged);
+		HandleBoostEnergyChanged(Ship->GetBoostEnergy(), Ship->GetMaxBoostEnergy(), Ship->IsBoostExhausted());
 	}
 
 	// The player state usually exists before the HUD; this also catches the case where it arrives later.
@@ -105,6 +109,22 @@ void UPlayerHUDWidget::HandleHealthChanged(float Current, float Max)
 void UPlayerHUDWidget::HandleShieldChanged(float Current, float Max)
 {
 	ShowResource(PROG_Shield, CommonTextBlock_Shield, Current, Max);
+}
+
+void UPlayerHUDWidget::HandleBoostEnergyChanged(float Current, float Max, bool bExhausted)
+{
+	if (PROG_Boost && CommonTextBlock_Boost)
+	{
+		ShowResource(PROG_Boost, CommonTextBlock_Boost, Current, Max);
+	}
+	else if (PROG_Boost)
+	{
+		PROG_Boost->SetPercent(Max > 0.f ? Current / Max : 0.f);
+	}
+	if (PROG_Boost)
+	{
+		PROG_Boost->SetRenderOpacity(bExhausted ? ExhaustedBoostOpacity : 1.f);
+	}
 }
 
 void UPlayerHUDWidget::ShowResource(UProgressBar* Bar, UTextBlock* Text, float Current, float Max)

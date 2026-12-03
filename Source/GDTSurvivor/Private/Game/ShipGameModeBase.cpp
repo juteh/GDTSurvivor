@@ -5,6 +5,12 @@
 #include "TimerManager.h"
 #include "Game/ShipGameState.h"
 #include "Ship/ShipStatsComponent.h"
+#include "Enemies/GDTEnemySpawnerComponent.h"
+
+AShipGameModeBase::AShipGameModeBase()
+{
+	EnemySpawner = CreateDefaultSubobject<UGDTEnemySpawnerComponent>(TEXT("EnemySpawner"));
+}
 
 void AShipGameModeBase::SetPlayerDefaults(APawn* PlayerPawn)
 {

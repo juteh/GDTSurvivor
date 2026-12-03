@@ -17,6 +17,7 @@ class UUpgradeEntryWidget;
  * Parent class of WBP_HUD. Shows the player's values by listening to events, so nobody has to
  * push values into the HUD from outside:
  * - health and shield from the ship's UShipStatsComponent (follows the pawn on possession),
+ * - boost energy from the ship (APlayerSpaceShipPawn::OnBoostEnergyChanged),
  * - score, level, experience and chosen upgrades from AShipPlayerState.
  */
 UCLASS(Abstract)
@@ -48,6 +49,16 @@ protected:
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
 	TObjectPtr<UTextBlock> CommonTextBlock_Shield;
 
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UProgressBar> PROG_Boost;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CommonTextBlock_Boost;
+
+	// Opacity of the boost bar while it is exhausted (empty until full again).
+	UPROPERTY(EditAnywhere, Category = "HUD", meta = (ClampMin = "0", ClampMax = "1"))
+	float ExhaustedBoostOpacity = 0.45f;
+
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
 	TObjectPtr<UTextBlock> CommonTextBlock_EXP;
 
@@ -75,6 +86,8 @@ private:
 
 	UFUNCTION()
 	void HandleShieldChanged(float Current, float Max);
+	UFUNCTION()
+	void HandleBoostEnergyChanged(float Current, float Max, bool bExhausted);
 
 	static void ShowResource(UProgressBar* Bar, UTextBlock* Text, float Current, float Max);
 

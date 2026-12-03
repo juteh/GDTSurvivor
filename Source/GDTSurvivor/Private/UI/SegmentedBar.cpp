@@ -16,6 +16,9 @@ namespace
 	struct FSegmentedBarAppearance
 	{
 		int32 SegmentCount = 20;
+		bool bContinuous = false;
+		FLinearColor GradientEndColor = FLinearColor::Transparent;
+		float FillFollowSpeed = 0.f;
 		ESegmentShape Shape = ESegmentShape::Block;
 		float SegmentGap = 3.f;
 		float EmptyOpacity = 0.15f;
@@ -70,6 +73,19 @@ public:
 	{
 		Appearance = InAppearance;
 		Invalidate(EInvalidateWidgetReason::Layout);
+	}
+
+	virtual void Tick(const FGeometry& AllottedGeometry, const double InCurrentTime, const float InDeltaTime) override
+	{
+		const float Target = FMath::Clamp(Percent.Get(), 0.f, 1.f);
+		const float NewShown = Appearance.FillFollowSpeed > 0.f
+			? FMath::FInterpConstantTo(ShownPercent, Target, InDeltaTime, Appearance.FillFollowSpeed)
+			: Target;
+		if (NewShown != ShownPercent)
+		{
+			ShownPercent = NewShown;
+			Invalidate(EInvalidateWidgetReason::Paint);
+		}
 	}
 
 	virtual FVector2D ComputeDesiredSize(float) const override
@@ -165,7 +181,7 @@ private:
 		const FWidgetStyle& InWidgetStyle, const FVector2f& Size, float FrameTop, const FVector2f& LabelSize) const
 	{
 		const FMargin& Padding = Appearance.FramePadding;
-		const int32 Count = FMath::Max(Appearance.SegmentCount, 1);
+		const int32 Count = Appearance.bContinuous ? 1 : FMath::Max(Appearance.SegmentCount, 1);
 
 		// The lower half of the label hangs into the frame; keep the segments below it.
 		const float TopPadding = LabelSize.Y > 0.f
@@ -179,9 +195,15 @@ private:
 			return;
 		}
 
-		const FSlateBrush* Brush = Appearance.Shape == ESegmentShape::Pill ? static_cast<const FSlateBrush*>(&PillBrush) : &BlockBrush;
 		const FLinearColor Color = FillColor.Get() * InWidgetStyle.GetColorAndOpacityTint();
-		const float FilledSegments = FMath::Clamp(Percent.Get(), 0.f, 1.f) * Count;
+		if (Appearance.bContinuous)
+		{
+			PaintContinuous(Geometry, OutDrawElements, LayerId, DrawEffects, InWidgetStyle, InnerPosition, InnerSize, Color);
+			return;
+		}
+
+		const FSlateBrush* Brush = Appearance.Shape == ESegmentShape::Pill ? static_cast<const FSlateBrush*>(&PillBrush) : &BlockBrush;
+		const float FilledSegments = ShownPercent * Count;
 
 		for (int32 Index = 0; Index < Count; ++Index)
 		{
@@ -197,6 +219,37 @@ private:
 		}
 	}
 
+	void PaintContinuous(const FGeometry& Geometry, FSlateWindowElementList& OutDrawElements, int32 LayerId, ESlateDrawEffect DrawEffects,
+		const FWidgetStyle& InWidgetStyle, const FVector2f& InnerPosition, const FVector2f& InnerSize, const FLinearColor& Color) const
+	{
+		// Empty track over the full width.
+		FLinearColor TrackColor = Color;
+		TrackColor.A *= Appearance.EmptyOpacity;
+		FSlateDrawElement::MakeBox(OutDrawElements, LayerId,
+			Geometry.ToPaintGeometry(InnerSize, FSlateLayoutTransform(InnerPosition)), &BlockBrush, DrawEffects, TrackColor);
+
+		const float FilledWidth = InnerSize.X * ShownPercent;
+		if (FilledWidth <= 0.f)
+		{
+			return;
+		}
+
+		const FPaintGeometry FillGeometry = Geometry.ToPaintGeometry(FVector2f(FilledWidth, InnerSize.Y), FSlateLayoutTransform(InnerPosition));
+		if (Appearance.GradientEndColor.A <= 0.f)
+		{
+			FSlateDrawElement::MakeBox(OutDrawElements, LayerId + 1, FillGeometry, &BlockBrush, DrawEffects, Color);
+			return;
+		}
+
+		// The gradient belongs to the full bar, so the color at the end of the fill shows how much is left.
+		const FLinearColor EndColor = Appearance.GradientEndColor * InWidgetStyle.GetColorAndOpacityTint();
+		TArray<FSlateGradientStop> Stops;
+		Stops.Emplace(FVector2f(0.f, 0.f), Color);
+		Stops.Emplace(FVector2f(FilledWidth, 0.f), FMath::Lerp(Color, EndColor, ShownPercent));
+		FSlateDrawElement::MakeGradient(OutDrawElements, LayerId + 1, FillGeometry, MoveTemp(Stops), Orient_Vertical, DrawEffects);
+	}
+
+	float ShownPercent = 0.f;
 	TAttribute<float> Percent;
 	TAttribute<FLinearColor> FillColor;
 	FSegmentedBarAppearance Appearance;
@@ -233,6 +286,9 @@ void USegmentedBar::SynchronizeProperties()
 
 	FSegmentedBarAppearance Appearance;
 	Appearance.SegmentCount = SegmentCount;
+	Appearance.bContinuous = bContinuous;
+	Appearance.GradientEndColor = GradientEndColor;
+	Appearance.FillFollowSpeed = FillFollowSpeed;
 	Appearance.Shape = SegmentShape;
 	Appearance.SegmentGap = SegmentGap;
 	Appearance.EmptyOpacity = EmptyOpacity;

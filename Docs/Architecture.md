@@ -213,6 +213,26 @@ UpgradeDefinition (Data Asset)          PlayerState                 Pawn: ShipSt
 - This model maps closely to the Gameplay Ability System (AttributeSet + GameplayEffects), which is planned
   for buffs and abilities later.
 
+## 5a. Enemies and spawning (target model)
+
+```
+DA_EnemySpawnPlan (designer)              GameMode: UGDTEnemySpawnerComponent      AGDTEnemy (server logic)
+  Entries: enemy type, tier, weight,        count = curve(intensity) × players     tier values from its definition
+           intensity range                  ring around each player, outside view  UGDTEnemyMovementComponent:
+  Count curve, max, ring radius             never inside another player's ring      steer, avoid, separate, sweep
+DA_Enemy_* (UGDTEnemyDefinition)            enemies left far behind → ring ahead    subclass behaviour (TickBehavior)
+  EnemyClass + tiers (health, speed …)
+```
+
+- Enemies appear on a ring just outside the view and fly straight at the nearest player. No AI controller, no
+  behaviour tree, no navigation mesh.
+- Movement is kinematic (no physics simulation) but swept against the world: enemies steer around obstacles,
+  take damage when they crash into one, push each other only softly and still block the player ship.
+- No friendly fire: enemy shots ignore the `Pawn` channel (enemies), enemies ignore damage caused by enemies.
+- Each enemy type is a `UGDTEnemyDefinition` with tiers (health, speed, damage, size, experience); the archetype
+  (standard ship, turret, mine) is a C++ subclass of `AGDTEnemy` with a thin Blueprint for mesh and effects.
+- The spawn plan is set on `BP_GameMode_Base` > EnemySpawner. The intensity is still read from `BP_GameState_Base`.
+
 ## 5b. Minerals and zones (target model)
 
 ```
@@ -274,7 +294,7 @@ Tile map (designer)                    DA_MineralCatalog (designer)            T
 
 Known places that do not follow this document yet, in planned order:
 
-- [x] **Stats are spread over four places** → `UShipStatsComponent` on the player ship (health, shield incl. recharge, fire rate, damage, pickup range; level-up and permanent upgrades as modifiers). Enemies still use `BP_HealthComponent`.
+- [x] **Stats are spread over four places** → `UShipStatsComponent` on the player ship (health, shield incl. recharge, fire rate, damage, pickup range; level-up and permanent upgrades as modifiers). The standard enemy ship has its health in `AGDTEnemy`; turret and mine still use `BP_HealthComponent`.
 - [x] **HUD is updated from outside** → `UPlayerHUDWidget` (parent of `WBP_HUD`) listens to `UShipStatsComponent` (health, shield) and `AShipPlayerState` (score, level, experience, upgrade list). `UpdatePlayerHUD` / `UpdateLevelHUD` are gone.
 - [x] **Upgrades are hardcoded** → one `UUpgradeDefinition` per upgrade in `Core/Upgrades/`, listed in `DA_UpgradeCatalog` (set in Project Settings > Game > GDTSurvivor). Level-up choice, permanent shop, HUD list and ship stats all read the definitions; `EUpgradeType` and the byte/if-chains are gone.
 - [x] **`state` slot was loaded and written by eight Blueprints** → `URunStateSubsystem` (slot `runstate`). Menus call it. (The campaign levels and their carried score/health are gone; only the endless mode is left.)
@@ -283,7 +303,7 @@ Known places that do not follow this document yet, in planned order:
 - [x] **GameMode creates widgets** → `AShipPlayerController` (parent of `BP_SpaceShipPC`) creates HUD and tutorial, shows the pause menu, queues the level-up selection on `AShipPlayerState.OnLevelUp`, and shows the result board at the end of a match. The GameMode only calls `ShowResultsForAllPlayers`. The weapon icon follows `APlayerSpaceShipPawn.OnWeaponChanged`.
 - [x] **Objective HUD was created and updated by the GameMode; objective types were told apart by casts** → `AObjective` (parent of `BP_ObjectiveBase`; children only set data: counted event, can complete, texts), active objective in `AShipGameState`, `UObjectiveHUDWidget` (parent of `WBP_HUD_Objective`) listens to both. The GameMode reports `ReportObjectiveEvent(MineralCollected / EnemyDestroyed)`. Step-by-step: [Guides/AddingAnObjective.md](Guides/AddingAnObjective.md).
 - [x] **The pawn decided the defeat** → `AShipGameModeBase` (parent of `BP_GameMode_Base`) listens to every player ship's `UShipStatsComponent.OnDeath` and calls `OnPlayerShipDestroyed` (Blueprint) one frame later.
-- [x] **Input lived on the pawn** → interface input (pause, tutorial, player list) is `IMC_Interface` with `IA_Pause`, `IA_ToggleTutorial`, `IA_TogglePlayerList`, added and bound by `AShipPlayerController`, so it works without a ship. Ship controls (move, shoot, weapons) stay on the pawn (`IMC_ControllerMapping`). *The player list widget itself is still owned by `BP_SpaceShipPC` (`OnTogglePlayerList`); it moves to C++ with the `PlayerArray` item.*
+- [x] **Input lived on the pawn** → interface input (pause, tutorial, player list) is `IMC_Interface` with `IA_Pause`, `IA_ToggleTutorial`, `IA_TogglePlayerList`, added and bound by `AShipPlayerController`, so it works without a ship. Ship controls stay on the pawn (`IMC_ControllerMapping`): `IA_Move` is a screen direction (WASD, arrows, left stick); the ship turns towards it and thrusts only along its nose. `IA_Boost` (held: Shift, B) multiplies the thrust and scales the thruster flames. It uses boost energy (on the pawn, `OnBoostEnergyChanged` → HUD bar `PROG_Boost`); when empty, boost is locked until the energy is full again. There is no fire button: the pawn fires its current weapon automatically, the weapon decides the direction (standard: straight ahead). *The player list widget itself is still owned by `BP_SpaceShipPC` (`OnTogglePlayerList`); it moves to C++ with the `PlayerArray` item.*
 - [ ] **`GameState.ALL_PCs` stores PlayerControllers.** → use `PlayerArray`.
 - [ ] **`GetPlayerPawn(0)` in gameplay code** (GameMode, components, pickups). → owner / instigator.
 - [x] **Score lives in `BP_ScoreComponent` on the pawn** → `AShipPlayerState.AddScore`; pickups reward the overlapping player via `GetShipPlayerState(Actor)`.

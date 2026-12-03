@@ -11,9 +11,11 @@ class UNiagaraComponent;
 class UDamageType;
 class UPrimitiveComponent;
 class UWidget;
+struct FInputActionValue;
 struct FHitResult;
 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWeaponChanged, const FString&, WeaponName);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnBoostEnergyChanged, float, Current, float, Max, bool, bExhausted);
 
 UCLASS()
 class GDTSURVIVOR_API APlayerSpaceShipPawn : public APawn
@@ -94,17 +96,32 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
 	FOnWeaponChanged OnWeaponChanged;
 
+	// Boost energy changed (on every machine). Exhausted = empty, usable again once full.
+	UPROPERTY(BlueprintAssignable, Category = "Movement|Boost")
+	FOnBoostEnergyChanged OnBoostEnergyChanged;
+
+	UFUNCTION(BlueprintPure, Category = "Movement|Boost")
+	float GetBoostEnergy() const { return BoostEnergy; }
+
+	UFUNCTION(BlueprintPure, Category = "Movement|Boost")
+	float GetMaxBoostEnergy() const { return MaxBoostEnergy; }
+
+	UFUNCTION(BlueprintPure, Category = "Movement|Boost")
+	bool IsBoostExhausted() const { return bBoostExhausted; }
+
 	UPROPERTY(EditDefaultsOnly, Category = "Audio")
 	USoundBase* WeaponSwitchSound;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	class UInputMappingContext* InputMappingContext;
 
-	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
-	class UInputAction* ShootAction;
-
+	// Axis2D: the direction to fly in, relative to the screen (X = right, Y = up). WASD or the left stick.
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	class UInputAction* MoveAction;
+
+	// Boolean, held: more thrust (Shift or B).
+	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
+	class UInputAction* BoostAction;
 
 	UPROPERTY(EditAnywhere, BlueprintReadWrite, Category = "Components")
 	class UStaticMeshComponent* SpaceshipMesh;
@@ -185,25 +202,52 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
-	UFUNCTION(Server, reliable)
-	void MovePlayer(float Value);
-
-	UFUNCTION(Server, reliable)
-	void MovePlayerEnhanced(const FInputActionValue& Value);
-
-	UFUNCTION(Server, reliable)
-	void RotatePlayer(float Value);
-
-	UFUNCTION(Server, reliable)
-	void StartFire();
-	UFUNCTION(Server, reliable)
-	void StopFire();
-
 	UFUNCTION(NetMulticast, Reliable)
 	void FireProjectileSound();
 	
 	UFUNCTION(Server, reliable)
 	void FireProjectile();
+
+private:
+	void HandleMoveInput(const FInputActionValue& Value);
+	void HandleBoostStarted();
+	void HandleBoostCompleted();
+
+	UFUNCTION(Server, Reliable)
+	void ServerSetBoosting(bool bInBoosting);
+
+	// The wanted flight direction in world space (XY, length 0..1), sent by the owning client.
+	UFUNCTION(Server, Reliable)
+	void ServerSetMoveDirection(FVector2D Direction);
+
+	// Server: turns the ship towards MoveDirection and gives thrust along its nose.
+	void TickMovement(float DeltaTime);
+
+	// Server: fires the current weapon automatically.
+	void TickAutoFire(float DeltaTime);
+
+	// Server: drains boost energy while boosting, refills it otherwise.
+	void TickBoost(float DeltaTime);
+
+	UFUNCTION()
+	void OnRep_BoostEnergy();
+
+	// The boost button is held (server).
+	bool bBoostHeld = false;
+
+	UPROPERTY(ReplicatedUsing = OnRep_BoostEnergy)
+	float BoostEnergy = 0.f;
+
+	// Set when the energy runs out; boosting is possible again once it is full.
+	UPROPERTY(ReplicatedUsing = OnRep_BoostEnergy)
+	bool bBoostExhausted = false;
+
+	FVector2D MoveDirection = FVector2D::ZeroVector;
+
+	// Replicated so every machine draws the bigger thruster flames.
+	UPROPERTY(Replicated)
+	bool bBoosting = false;
+	float FireCooldown = 0.f;
 
 
 private:
@@ -223,15 +267,46 @@ private:
 	UPROPERTY(VisibleAnywhere, Category = "Components")
 	class UCameraComponent* FollowCamera;
 
-	// Moving-Parameters
+	// Movement: the ship only thrusts along its nose; it first turns towards the pressed direction.
 
-
-	// only rotation speed of the ship. Has no effect on movement speed
-	UPROPERTY(EditAnywhere, Category = "Movement")
-	float RotationSpeed = 700.0f;
-	
+	// Acceleration along the nose at full input (cm/s²). Top speed = ThrustSpeed / linear damping of the box.
 	UPROPERTY(EditAnywhere, Category = "Movement")
 	float ThrustSpeed = 1700.0f;
+
+	// Fastest turn rate (degrees per second).
+	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "1"))
+	float MaxTurnSpeed = 300.0f;
+
+	// How fast the turn rate builds up and slows down (degrees per second²). Lower = heavier ship.
+	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "1"))
+	float TurnAcceleration = 1200.0f;
+
+	// Turn rate per degree of angle still to turn (1/s); slows the turn down before the target direction.
+	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "0.1"))
+	float TurnResponse = 6.0f;
+
+	// Thrust is multiplied by this while boosting (top speed too).
+	UPROPERTY(EditAnywhere, Category = "Movement|Boost", meta = (ClampMin = "1"))
+	float BoostThrustMultiplier = 2.0f;
+
+	// Thruster flames are scaled by this while boosting.
+	UPROPERTY(EditAnywhere, Category = "Movement|Boost", meta = (ClampMin = "1"))
+	float BoostFXScale = 2.5f;
+
+	UPROPERTY(EditAnywhere, Category = "Movement|Boost", meta = (ClampMin = "1"))
+	float MaxBoostEnergy = 100.f;
+
+	// Energy used per second of boosting.
+	UPROPERTY(EditAnywhere, Category = "Movement|Boost", meta = (ClampMin = "0"))
+	float BoostDrainPerSecond = 35.f;
+
+	// Energy regained per second while not boosting.
+	UPROPERTY(EditAnywhere, Category = "Movement|Boost", meta = (ClampMin = "0"))
+	float BoostRechargePerSecond = 20.f;
+
+	// Thrust starts when the nose is closer than this to the pressed direction (degrees) and is full when aligned.
+	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "1", ClampMax = "180"))
+	float ThrustAngle = 60.0f;
 	
 	// Sound-Parameters
 	
@@ -258,9 +333,7 @@ private:
 	UPROPERTY(EditDefaultsOnly, Category = "Audio")
 	USoundBase* ThrusterSound;
 
-	FTimerHandle FireRateTimerHandle;
-	
-	// Base seconds between shots; multiplied by the FireIntervalMultiplier stat of ShipStats.
+	// The ship fires automatically. Base seconds between shots; multiplied by the FireIntervalMultiplier stat of ShipStats.
 	UPROPERTY(EditDefaultsOnly, Category = "Combat")
 	float FireRateStandardProjectile = 0.2f;
 

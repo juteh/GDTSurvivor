@@ -96,6 +96,9 @@ void APlayerSpaceShipPawn::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(APlayerSpaceShipPawn, ThrusterFXStrengthLeftFront);
 	DOREPLIFETIME(APlayerSpaceShipPawn, ThrusterFXStrengthRightFront);
 	DOREPLIFETIME(APlayerSpaceShipPawn, Force);
+	DOREPLIFETIME(APlayerSpaceShipPawn, bBoosting);
+	DOREPLIFETIME(APlayerSpaceShipPawn, BoostEnergy);
+	DOREPLIFETIME(APlayerSpaceShipPawn, bBoostExhausted);
 }
 
 
@@ -169,6 +172,12 @@ void APlayerSpaceShipPawn::BeginPlay()
 	
 	BeginThrusterFX();
 
+	if (HasAuthority())
+	{
+		BoostEnergy = MaxBoostEnergy;
+		OnBoostEnergyChanged.Broadcast(BoostEnergy, MaxBoostEnergy, bBoostExhausted);
+	}
+
 
 	// Set up thruster-sound component, but do not play it yet
 	if (ThrusterSound)
@@ -227,13 +236,12 @@ void APlayerSpaceShipPawn::MulticastPlaySound_Implementation(UAudioComponent* So
 void APlayerSpaceShipPawn::TickThrusterFX(const float DeltaTime)
 {
 	// constexpr set value while compiling not to run time. Just for the efficiency
-	constexpr float BoosterScaleFactor = 100.f;
-	
-	float ThrusterFXStrength = this->Force.Length() / this->ThrustSpeed * BoosterScaleFactor * DeltaTime;
-	ThrusterFXStrength = FMath::Clamp(ThrusterFXStrength, 0.f, 1.f);
+	// 0..1 for normal thrust, up to BoostFXScale while boosting.
+	const float BoostScale = bBoosting ? BoostFXScale : 1.f;
+	const float ThrustMultiplier = bBoosting ? BoostThrustMultiplier : 1.f;
+	const float ThrusterFXStrength = FMath::Clamp(Force.Length() / (ThrustSpeed * ThrustMultiplier), 0.f, 1.f) * BoostScale;
 
-	float ThrusterFXRotationStrength = FMath::Abs(BoxComponent->GetPhysicsAngularVelocityInDegrees().Z)/ this->ThrustSpeed * BoosterScaleFactor * DeltaTime;
-	ThrusterFXRotationStrength = FMath::Clamp(ThrusterFXRotationStrength, 0.f, 1.f);
+	const float ThrusterFXRotationStrength = FMath::Clamp(FMath::Abs(BoxComponent->GetPhysicsAngularVelocityInDegrees().Z) / MaxTurnSpeed, 0.f, 1.f);
 
 	ThrusterFXStrengthCentral = 0.f;
 	ThrusterFXStrengthLeft = 0.f;
@@ -263,7 +271,7 @@ void APlayerSpaceShipPawn::TickThrusterFX(const float DeltaTime)
 					  !FMath::IsNearlyZero(ThrusterFXStrengthLeftFront) ||
 					  !FMath::IsNearlyZero(ThrusterFXStrengthRightFront);
 		
-	CurrentThrusterVolume = ThrusterFXStrength;
+	CurrentThrusterVolume = FMath::Min(ThrusterFXStrength, 1.5f);
 		
 	ENetMode NetMode = GetNetMode();
 
@@ -283,80 +291,160 @@ void APlayerSpaceShipPawn::Tick(float DeltaTime)
 {
 	Super::Tick(DeltaTime);
 
+	if (HasAuthority())
+	{
+		TickBoost(DeltaTime);
+		TickMovement(DeltaTime);
+		TickAutoFire(DeltaTime);
+	}
 	TickThrusterFX(DeltaTime);
 }
 
-void APlayerSpaceShipPawn::SetupPlayerInputComponent(UInputComponent * PlayerInputComponent)
+void APlayerSpaceShipPawn::SetupPlayerInputComponent(UInputComponent* PlayerInputComponent)
 {
 	Super::SetupPlayerInputComponent(PlayerInputComponent);
 
 	UEnhancedInputComponent* EnhancedInputComponent = Cast<UEnhancedInputComponent>(PlayerInputComponent);
 	APlayerController* PlayerController = Cast<APlayerController>(GetController());
-
-	// deprecated binding
-	PlayerInputComponent->BindAxis("Move Forward / Backward", this, &APlayerSpaceShipPawn::MovePlayer);
-	PlayerInputComponent->BindAxis("Move Right / Left", this, &APlayerSpaceShipPawn::RotatePlayer);
-	// IE_Pressed -> how the fire-button is used e.g. pressed or released
-	PlayerInputComponent->BindAction("Fire", IE_Pressed, this, &APlayerSpaceShipPawn::StartFire);
-	PlayerInputComponent->BindAction("Fire", IE_Released, this, &APlayerSpaceShipPawn::StopFire);
-
-	if (EnhancedInputComponent && PlayerController)
+	if (!EnhancedInputComponent || !PlayerController)
 	{
-		if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
-		{
-			Subsystem->AddMappingContext(InputMappingContext, 0);
-		}
-		
-		if (ShootAction)
-		{
-			EnhancedInputComponent->BindAction(ShootAction, ETriggerEvent::Triggered, this, &APlayerSpaceShipPawn::StartFire);
-			EnhancedInputComponent->BindAction(ShootAction, ETriggerEvent::Completed, this, &APlayerSpaceShipPawn::StopFire);
-		}
-		if (MoveAction)
-		{
-			EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &APlayerSpaceShipPawn::MovePlayerEnhanced);
-		}
+		return;
+	}
+
+	if (UEnhancedInputLocalPlayerSubsystem* Subsystem = ULocalPlayer::GetSubsystem<UEnhancedInputLocalPlayerSubsystem>(PlayerController->GetLocalPlayer()))
+	{
+		Subsystem->AddMappingContext(InputMappingContext, 0);
+	}
+
+	if (MoveAction)
+	{
+		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Triggered, this, &APlayerSpaceShipPawn::HandleMoveInput);
+		EnhancedInputComponent->BindAction(MoveAction, ETriggerEvent::Completed, this, &APlayerSpaceShipPawn::HandleMoveInput);
+	}
+	if (BoostAction)
+	{
+		EnhancedInputComponent->BindAction(BoostAction, ETriggerEvent::Started, this, &APlayerSpaceShipPawn::HandleBoostStarted);
+		EnhancedInputComponent->BindAction(BoostAction, ETriggerEvent::Completed, this, &APlayerSpaceShipPawn::HandleBoostCompleted);
 	}
 }
 
-void APlayerSpaceShipPawn::MovePlayer_Implementation(float Value)
+void APlayerSpaceShipPawn::HandleMoveInput(const FInputActionValue& Value)
 {
-	this->Force = GetActorForwardVector() * Value * ThrustSpeed;
+	// Screen directions in the world: the camera does not turn with the ship.
+	const FVector2D Input = Value.Get<FVector2D>().GetClampedToMaxSize(1.f);
+	const FVector Up = FVector(FollowCamera->GetUpVector().X, FollowCamera->GetUpVector().Y, 0.f).GetSafeNormal();
+	const FVector Right = FVector(FollowCamera->GetRightVector().X, FollowCamera->GetRightVector().Y, 0.f).GetSafeNormal();
+	const FVector World = Right * Input.X + Up * Input.Y;
+	const FVector2D Direction(World.X, World.Y);
 
-	PlaySoundOnNetwork(ThrusterAudioComponent, true);
-	ThrusterAudioComponent->AdjustVolume(3,0,EAudioFaderCurve::Linear);
-	
-	// Name_None -> we don't use skeletal mesh with bones. Use force on the whole component
-	// true -> accumulate force every new call of AddForce
-	BoxComponent->AddForce(this->Force, NAME_None, true);
+	// Only send changes: Triggered fires every frame while a key is held.
+	if (!Direction.Equals(MoveDirection, 0.01f))
+	{
+		MoveDirection = Direction;
+		ServerSetMoveDirection(Direction);
+	}
 }
 
-void APlayerSpaceShipPawn::MovePlayerEnhanced_Implementation(const FInputActionValue& Value)
+void APlayerSpaceShipPawn::HandleBoostStarted()
 {
-	float MovementValue = Value.Get<float>();
-	this->Force = GetActorForwardVector() * MovementValue * ThrustSpeed;
-	PlaySoundOnNetwork(ThrusterAudioComponent, true);
-	ThrusterAudioComponent->AdjustVolume(3, 0, EAudioFaderCurve::Linear);
-    
-	BoxComponent->AddForce(this->Force, NAME_None, true);
+	ServerSetBoosting(true);
 }
 
-void APlayerSpaceShipPawn::RotatePlayer_Implementation(float Value)
+void APlayerSpaceShipPawn::HandleBoostCompleted()
 {
-	FVector Torque = FVector(0, 0, Value * RotationSpeed);
-	BoxComponent->AddTorqueInDegrees(Torque, NAME_None, true);
+	ServerSetBoosting(false);
 }
 
-void APlayerSpaceShipPawn::StartFire_Implementation()
+void APlayerSpaceShipPawn::ServerSetBoosting_Implementation(bool bInBoosting)
 {
-	const float BaseFireRate = CurrentWeapon == 1 ? FireRateHomingMissile : FireRateStandardProjectile;
-	const float FireRate = BaseFireRate * ShipStats->GetStat(EShipStat::FireIntervalMultiplier);
-	GetWorld()->GetTimerManager().SetTimer(FireRateTimerHandle, this, &APlayerSpaceShipPawn::FireProjectile, FireRate, true, 0.0f);
+	bBoostHeld = bInBoosting;
 }
 
-void APlayerSpaceShipPawn::StopFire_Implementation()
+void APlayerSpaceShipPawn::TickBoost(float DeltaTime)
 {
-	GetWorld()->GetTimerManager().ClearTimer(FireRateTimerHandle);
+	const float OldEnergy = BoostEnergy;
+	const bool bWasExhausted = bBoostExhausted;
+
+	// Energy is only used while the ship is actually flying with boost.
+	bBoosting = bBoostHeld && !bBoostExhausted && !MoveDirection.IsNearlyZero();
+	if (bBoosting)
+	{
+		BoostEnergy = FMath::Max(BoostEnergy - BoostDrainPerSecond * DeltaTime, 0.f);
+		if (BoostEnergy <= 0.f)
+		{
+			bBoostExhausted = true;
+			bBoosting = false;
+		}
+	}
+	else
+	{
+		BoostEnergy = FMath::Min(BoostEnergy + BoostRechargePerSecond * DeltaTime, MaxBoostEnergy);
+		if (bBoostExhausted && BoostEnergy >= MaxBoostEnergy)
+		{
+			bBoostExhausted = false;
+		}
+	}
+
+	if (BoostEnergy != OldEnergy || bBoostExhausted != bWasExhausted)
+	{
+		OnBoostEnergyChanged.Broadcast(BoostEnergy, MaxBoostEnergy, bBoostExhausted);
+	}
+}
+
+void APlayerSpaceShipPawn::OnRep_BoostEnergy()
+{
+	OnBoostEnergyChanged.Broadcast(BoostEnergy, MaxBoostEnergy, bBoostExhausted);
+}
+
+void APlayerSpaceShipPawn::ServerSetMoveDirection_Implementation(FVector2D Direction)
+{
+	MoveDirection = Direction.GetClampedToMaxSize(1.f);
+}
+
+void APlayerSpaceShipPawn::TickMovement(float DeltaTime)
+{
+	const float Amount = MoveDirection.Size();
+	const float CurrentTurnRate = BoxComponent->GetPhysicsAngularVelocityInDegrees().Z;
+
+	if (Amount < KINDA_SMALL_NUMBER)
+	{
+		// No input: the ship keeps its heading and glides out (damping of the box).
+		Force = FVector::ZeroVector;
+		return;
+	}
+
+	// Turn towards the pressed direction; the turn rate changes with TurnAcceleration, so the ship swings round.
+	const FVector Wanted(MoveDirection.X / Amount, MoveDirection.Y / Amount, 0.f);
+	const float AngleToGo = FMath::FindDeltaAngleDegrees(GetActorRotation().Yaw, Wanted.Rotation().Yaw);
+	const float WantedTurnRate = FMath::Clamp(AngleToGo * TurnResponse, -MaxTurnSpeed, MaxTurnSpeed);
+	const float TurnRate = FMath::FInterpConstantTo(CurrentTurnRate, WantedTurnRate, DeltaTime, TurnAcceleration);
+	BoxComponent->SetPhysicsAngularVelocityInDegrees(FVector(0.f, 0.f, TurnRate));
+
+	// Thrust only along the nose, growing as the nose comes round to the pressed direction.
+	const float Alignment = FMath::Clamp(1.f - FMath::Abs(AngleToGo) / ThrustAngle, 0.f, 1.f);
+	const float Thrust = ThrustSpeed * (bBoosting ? BoostThrustMultiplier : 1.f);
+	Force = GetActorForwardVector() * Thrust * Amount * Alignment;
+	BoxComponent->AddForce(Force, NAME_None, true);
+
+	if (!ThrusterSoundPlaying && !Force.IsNearlyZero())
+	{
+		ThrusterSoundPlaying = true;
+		PlaySoundOnNetwork(ThrusterAudioComponent, true);
+	}
+}
+
+void APlayerSpaceShipPawn::TickAutoFire(float DeltaTime)
+{
+	FireCooldown -= DeltaTime;
+	if (FireCooldown > 0.f)
+	{
+		return;
+	}
+
+	// The interval is read on every shot, so weapon switches and fire-rate upgrades apply right away.
+	const float BaseInterval = CurrentWeapon == 1 ? FireRateHomingMissile : FireRateStandardProjectile;
+	FireCooldown = BaseInterval * ShipStats->GetStat(EShipStat::FireIntervalMultiplier);
+	FireProjectile();
 }
 
 void APlayerSpaceShipPawn::FireProjectileSound_Implementation()
