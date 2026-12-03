@@ -86,7 +86,9 @@ style's text styles also style the label (`UGDTButton` → `ButtonBaseText`). No
 One highlight for every input: hovering moves the focus, so mouse, keyboard and controller always mark the same
 button. The focused `UGDTButton` shows its optional `FocusFrame` and the style's hovered text style, and its
 **Description** appears in the menu's optional `DescriptionText`. The main menu's Continue is a `UGDTContinueCard`
-(pilot, money, bought upgrade levels; collapsed without a run). Menu styles and textures live in
+(pilot, money, bought upgrade levels; collapsed without a run). Settings are `UGDTOptionRow`s (`WBP_OptionRow`):
+a row "Label < Value >" for a list of choices or a number range; Left/Right change the value while the row has
+focus, the arrows do it for the mouse, and the menu listens to `OnValueChanged`. No dropdowns or sliders in menus. Menu styles and textures live in
 `Content/GDTSurvivor/UI/Menu/`; designs are drafted first in `Tools/UIMockups`.
 Step-by-step: [Guides/AddingAUIAction.md](Guides/AddingAUIAction.md).
 

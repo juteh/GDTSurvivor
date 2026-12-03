@@ -2,11 +2,9 @@
 
 #include "CoreMinimal.h"
 #include "UI/GDTMenuWidget.h"
-#include "Types/SlateEnums.h"
 #include "SettingsMenuWidget.generated.h"
 
-class UComboBoxString;
-class USlider;
+class UGDTOptionRow;
 class UUserSettingsSubsystem;
 
 /**
@@ -26,29 +24,29 @@ protected:
 	virtual UWidget* NativeGetDesiredFocusTarget() const override;
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UComboBoxString> ComboBoxString_Resolution;
+	TObjectPtr<UGDTOptionRow> ResolutionRow;
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UComboBoxString> ComboBoxString_Fullscreen;
+	TObjectPtr<UGDTOptionRow> WindowModeRow;
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UComboBoxString> ComboBoxString_vsync;
+	TObjectPtr<UGDTOptionRow> VSyncRow;
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UComboBoxString> ComboBoxString_Quality;
+	TObjectPtr<UGDTOptionRow> QualityRow;
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UComboBoxString> ComboBoxString_AntiAliasing;
+	TObjectPtr<UGDTOptionRow> AntiAliasingRow;
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<USlider> Slider_Gamma;
+	TObjectPtr<UGDTOptionRow> GammaRow;
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<USlider> Slider_Music;
+	TObjectPtr<UGDTOptionRow> MusicVolumeRow;
 
 	// Sound effects volume.
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<USlider> Slider_Audio;
+	TObjectPtr<UGDTOptionRow> EffectsVolumeRow;
 
 private:
 	UUserSettingsSubsystem* GetUserSettings() const;
@@ -58,29 +56,29 @@ private:
 	void UnbindControls();
 
 	UFUNCTION()
-	void HandleResolutionChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	void HandleResolutionChanged(UGDTOptionRow* Row);
 
 	UFUNCTION()
-	void HandleWindowModeChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	void HandleWindowModeChanged(UGDTOptionRow* Row);
 
 	UFUNCTION()
-	void HandleVSyncChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	void HandleVSyncChanged(UGDTOptionRow* Row);
 
 	UFUNCTION()
-	void HandleQualityChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	void HandleQualityChanged(UGDTOptionRow* Row);
 
 	UFUNCTION()
-	void HandleAntiAliasingChanged(FString SelectedItem, ESelectInfo::Type SelectionType);
+	void HandleAntiAliasingChanged(UGDTOptionRow* Row);
 
 	UFUNCTION()
-	void HandleGammaChanged(float Value);
+	void HandleGammaChanged(UGDTOptionRow* Row);
 
 	UFUNCTION()
-	void HandleMusicVolumeChanged(float Value);
+	void HandleMusicVolumeChanged(UGDTOptionRow* Row);
 
 	UFUNCTION()
-	void HandleSfxVolumeChanged(float Value);
+	void HandleSfxVolumeChanged(UGDTOptionRow* Row);
 
-	// Same order as the options of ComboBoxString_Resolution.
+	// Same order as the options of ResolutionRow.
 	TArray<FIntPoint> Resolutions;
 };

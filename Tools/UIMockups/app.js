@@ -83,6 +83,12 @@
 				const button = event.target.closest("button");
 				if (button) setFocus(root, button);
 			});
+			// Option rows: clicking an arrow changes the value, like the arrow buttons of the row widget.
+			root.addEventListener("click", (event) => {
+				const arrow = event.target.closest(".arrow");
+				if (arrow) changeValue(arrow.closest("button"), Number(arrow.dataset.dir));
+			});
+			root.querySelectorAll("[data-options], [data-min]").forEach(renderRow);
 			updateDescription(root);
 		}
 		frame.append(label, host);
@@ -103,15 +109,55 @@
 		if (target) target.textContent = (focused && focused.dataset.desc) || "";
 	}
 
-	// Arrow keys / W S move the focus in the first stage, as keyboard or controller would.
+	// An option row shows its current choice (data-options + data-index) or value (data-min/max/step/value).
+	function renderRow(row) {
+		const value = row.querySelector(".value");
+		if (row.dataset.options) {
+			const options = row.dataset.options.split("|");
+			const index = Number(row.dataset.index);
+			value.textContent = options[index];
+			row.querySelector(".pips").innerHTML = options.map((_, i) => `<i class="${i === index ? "on" : ""}"></i>`).join("");
+		} else {
+			const min = Number(row.dataset.min), max = Number(row.dataset.max), current = Number(row.dataset.value);
+			const decimals = (row.dataset.step.split(".")[1] || "").length;
+			value.textContent = current.toFixed(decimals) + (row.dataset.unit || "");
+			const filled = Math.round(((current - min) / (max - min)) * 10);
+			row.querySelector(".bar").innerHTML = Array.from({ length: 10 }, (_, i) => `<i class="${i < filled ? "on" : ""}"></i>`).join("");
+		}
+	}
+
+	// Left/Right on an option row: next/previous choice (wraps around) or value step (stops at the ends).
+	function changeValue(row, delta) {
+		if (!row) return;
+		if (row.dataset.options) {
+			const count = row.dataset.options.split("|").length;
+			row.dataset.index = (Number(row.dataset.index) + delta + count) % count;
+		} else if (row.dataset.min) {
+			const step = Number(row.dataset.step);
+			const next = Number(row.dataset.value) + delta * step;
+			row.dataset.value = Math.min(Number(row.dataset.max), Math.max(Number(row.dataset.min), Math.round(next / step) * step));
+		} else {
+			return;
+		}
+		renderRow(row);
+	}
+
+	// Up/Down (W/S) move the focus in the first stage; Left/Right (A/D) change a focused option row, else move the focus.
 	document.addEventListener("keydown", (event) => {
 		if (event.target.matches("input, select, textarea") || !stages.length) return;
-		const delta = { ArrowDown: 1, ArrowRight: 1, s: 1, ArrowUp: -1, ArrowLeft: -1, w: -1 }[event.key];
-		if (!delta) return;
+		const vertical = { ArrowDown: 1, s: 1, ArrowUp: -1, w: -1 }[event.key];
+		const horizontal = { ArrowRight: 1, d: 1, ArrowLeft: -1, a: -1 }[event.key];
+		if (!vertical && !horizontal) return;
 		event.preventDefault();
 		const root = stages[0].host.shadowRoot;
 		const buttons = [...root.querySelectorAll("button")];
-		const index = buttons.findIndex((b) => b.classList.contains("focused"));
+		const focused = root.querySelector("button.focused");
+		if (horizontal && focused && (focused.dataset.options || focused.dataset.min)) {
+			changeValue(focused, horizontal);
+			return;
+		}
+		const index = buttons.indexOf(focused);
+		const delta = vertical || horizontal;
 		setFocus(root, buttons[(index + delta + buttons.length) % buttons.length]);
 	});
 

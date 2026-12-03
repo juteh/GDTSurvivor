@@ -80,22 +80,22 @@ void UGDTButton::NativeOnCurrentTextStyleChanged()
 	Super::NativeOnCurrentTextStyleChanged();
 
 	// A style without text styles leaves the text as designed.
-	if (ButtonBaseText)
+	UCommonTextStyle* TextStyle = GetLabelTextStyle();
+	if (ButtonBaseText && TextStyle)
 	{
-		UCommonTextStyle* TextStyle = GetCurrentTextStyle();
-
-		// Keyboard and controller focus look like mouse hover.
-		const UCommonButtonStyle* ButtonStyle = GetStyleCDO();
-		if (bHasFocus && GetIsEnabled() && !GetSelected() && ButtonStyle && ButtonStyle->GetNormalHoveredTextStyle())
-		{
-			TextStyle = ButtonStyle->GetNormalHoveredTextStyle();
-		}
-
-		if (TextStyle)
-		{
-			ButtonBaseText->SetStyle(TextStyle->GetClass());
-		}
+		ButtonBaseText->SetStyle(TextStyle->GetClass());
 	}
+}
+
+UCommonTextStyle* UGDTButton::GetLabelTextStyle() const
+{
+	// Keyboard and controller focus look like mouse hover.
+	const UCommonButtonStyle* ButtonStyle = GetStyleCDO();
+	if (bHasFocus && GetIsEnabled() && !GetSelected() && ButtonStyle && ButtonStyle->GetNormalHoveredTextStyle())
+	{
+		return ButtonStyle->GetNormalHoveredTextStyle();
+	}
+	return GetCurrentTextStyle();
 }
 
 void UGDTButton::NativeOnClicked()

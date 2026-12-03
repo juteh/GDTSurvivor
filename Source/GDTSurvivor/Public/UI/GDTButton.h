@@ -5,6 +5,7 @@
 #include "GDTButton.generated.h"
 
 class UCommonTextBlock;
+class UCommonTextStyle;
 class UGDTUIAction;
 class UGDTUICondition;
 
@@ -53,6 +54,10 @@ protected:
 	// Empty = always enabled.
 	UPROPERTY(EditAnywhere, Instanced, Category = "Action")
 	TObjectPtr<UGDTUICondition> EnabledCondition;
+
+	// The text style for the label in the current state: the style's hovered text style while focused, else the
+	// current one. Null if the button style has no text styles.
+	UCommonTextStyle* GetLabelTextStyle() const;
 
 private:
 	void UpdateFocusFrame();

@@ -1,7 +1,6 @@
 #include "UI/SettingsMenuWidget.h"
 
-#include "Components/ComboBoxString.h"
-#include "Components/Slider.h"
+#include "UI/GDTOptionRow.h"
 #include "UserSettings/UserSettingsSubsystem.h"
 
 namespace
@@ -19,13 +18,14 @@ namespace
 	const TCHAR* const AntiAliasingOptions[] = { TEXT("Off"), TEXT("FXAA"), TEXT("TAA"), TEXT("TSR") };
 
 	template <int32 N>
-	void SetOptions(UComboBoxString* ComboBox, const TCHAR* const (&Options)[N])
+	TArray<FText> ToTexts(const TCHAR* const (&Options)[N])
 	{
-		ComboBox->ClearOptions();
+		TArray<FText> Texts;
 		for (const TCHAR* Option : Options)
 		{
-			ComboBox->AddOption(Option);
+			Texts.Add(FText::FromString(Option));
 		}
+		return Texts;
 	}
 }
 
@@ -61,7 +61,7 @@ void USettingsMenuWidget::NativeOnDeactivated()
 
 UWidget* USettingsMenuWidget::NativeGetDesiredFocusTarget() const
 {
-	return Slider_Gamma;
+	return ResolutionRow;
 }
 
 UUserSettingsSubsystem* USettingsMenuWidget::GetUserSettings() const
@@ -78,66 +78,58 @@ void USettingsMenuWidget::FillControls()
 	}
 
 	Resolutions = Settings->GetSupportedResolutions();
-	ComboBoxString_Resolution->ClearOptions();
+	TArray<FText> ResolutionTexts;
 	for (const FIntPoint& Resolution : Resolutions)
 	{
-		ComboBoxString_Resolution->AddOption(FString::Printf(TEXT("%d x %d"), Resolution.X, Resolution.Y));
+		ResolutionTexts.Add(FText::FromString(FString::Printf(TEXT("%d x %d"), Resolution.X, Resolution.Y)));
 	}
-	ComboBoxString_Resolution->SetSelectedIndex(Resolutions.IndexOfByKey(Settings->GetResolution()));
+	ResolutionRow->SetOptions(ResolutionTexts, Resolutions.IndexOfByKey(Settings->GetResolution()));
 
-	SetOptions(ComboBoxString_Fullscreen, WindowModeOptions);
-	ComboBoxString_Fullscreen->SetSelectedIndex(Settings->GetWindowMode());
+	WindowModeRow->SetOptions(ToTexts(WindowModeOptions), Settings->GetWindowMode());
+	VSyncRow->SetOptions(ToTexts(VSyncOptions), Settings->IsVSyncEnabled() ? 0 : 1);
 
-	SetOptions(ComboBoxString_vsync, VSyncOptions);
-	ComboBoxString_vsync->SetSelectedIndex(Settings->IsVSyncEnabled() ? 0 : 1);
+	// A custom quality (-1) shows the row's "no option" text.
+	QualityRow->SetOptions(ToTexts(QualityOptions), Settings->GetQualityLevel());
+	AntiAliasingRow->SetOptions(ToTexts(AntiAliasingOptions), static_cast<int32>(Settings->GetAntiAliasing()));
 
-	// A custom quality (-1) selects nothing.
-	SetOptions(ComboBoxString_Quality, QualityOptions);
-	ComboBoxString_Quality->SetSelectedIndex(Settings->GetQualityLevel());
+	// Step size and how the number is shown are set on the rows in WBP_Settings.
+	GammaRow->SetRange(UUserSettingsSubsystem::MinGamma, UUserSettingsSubsystem::MaxGamma);
+	GammaRow->SetValue(Settings->GetGamma());
 
-	SetOptions(ComboBoxString_AntiAliasing, AntiAliasingOptions);
-	ComboBoxString_AntiAliasing->SetSelectedIndex(static_cast<int32>(Settings->GetAntiAliasing()));
+	MusicVolumeRow->SetRange(0.f, 1.f);
+	MusicVolumeRow->SetValue(Settings->GetMusicVolume());
 
-	Slider_Gamma->SetMinValue(UUserSettingsSubsystem::MinGamma);
-	Slider_Gamma->SetMaxValue(UUserSettingsSubsystem::MaxGamma);
-	Slider_Gamma->SetValue(Settings->GetGamma());
-
-	Slider_Music->SetMinValue(0.f);
-	Slider_Music->SetMaxValue(1.f);
-	Slider_Music->SetValue(Settings->GetMusicVolume());
-
-	Slider_Audio->SetMinValue(0.f);
-	Slider_Audio->SetMaxValue(1.f);
-	Slider_Audio->SetValue(Settings->GetSfxVolume());
+	EffectsVolumeRow->SetRange(0.f, 1.f);
+	EffectsVolumeRow->SetValue(Settings->GetSfxVolume());
 }
 
 void USettingsMenuWidget::BindControls()
 {
-	ComboBoxString_Resolution->OnSelectionChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleResolutionChanged);
-	ComboBoxString_Fullscreen->OnSelectionChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleWindowModeChanged);
-	ComboBoxString_vsync->OnSelectionChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleVSyncChanged);
-	ComboBoxString_Quality->OnSelectionChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleQualityChanged);
-	ComboBoxString_AntiAliasing->OnSelectionChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleAntiAliasingChanged);
-	Slider_Gamma->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleGammaChanged);
-	Slider_Music->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleMusicVolumeChanged);
-	Slider_Audio->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleSfxVolumeChanged);
+	ResolutionRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleResolutionChanged);
+	WindowModeRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleWindowModeChanged);
+	VSyncRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleVSyncChanged);
+	QualityRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleQualityChanged);
+	AntiAliasingRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleAntiAliasingChanged);
+	GammaRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleGammaChanged);
+	MusicVolumeRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleMusicVolumeChanged);
+	EffectsVolumeRow->OnValueChanged.AddUniqueDynamic(this, &USettingsMenuWidget::HandleSfxVolumeChanged);
 }
 
 void USettingsMenuWidget::UnbindControls()
 {
-	ComboBoxString_Resolution->OnSelectionChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleResolutionChanged);
-	ComboBoxString_Fullscreen->OnSelectionChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleWindowModeChanged);
-	ComboBoxString_vsync->OnSelectionChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleVSyncChanged);
-	ComboBoxString_Quality->OnSelectionChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleQualityChanged);
-	ComboBoxString_AntiAliasing->OnSelectionChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleAntiAliasingChanged);
-	Slider_Gamma->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleGammaChanged);
-	Slider_Music->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleMusicVolumeChanged);
-	Slider_Audio->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleSfxVolumeChanged);
+	ResolutionRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleResolutionChanged);
+	WindowModeRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleWindowModeChanged);
+	VSyncRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleVSyncChanged);
+	QualityRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleQualityChanged);
+	AntiAliasingRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleAntiAliasingChanged);
+	GammaRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleGammaChanged);
+	MusicVolumeRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleMusicVolumeChanged);
+	EffectsVolumeRow->OnValueChanged.RemoveDynamic(this, &USettingsMenuWidget::HandleSfxVolumeChanged);
 }
 
-void USettingsMenuWidget::HandleResolutionChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
+void USettingsMenuWidget::HandleResolutionChanged(UGDTOptionRow* Row)
 {
-	const int32 Index = ComboBoxString_Resolution->GetSelectedIndex();
+	const int32 Index = Row->GetSelectedIndex();
 	UUserSettingsSubsystem* Settings = GetUserSettings();
 	if (Settings && Resolutions.IsValidIndex(Index))
 	{
@@ -145,9 +137,9 @@ void USettingsMenuWidget::HandleResolutionChanged(FString SelectedItem, ESelectI
 	}
 }
 
-void USettingsMenuWidget::HandleWindowModeChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
+void USettingsMenuWidget::HandleWindowModeChanged(UGDTOptionRow* Row)
 {
-	const int32 Index = ComboBoxString_Fullscreen->GetSelectedIndex();
+	const int32 Index = Row->GetSelectedIndex();
 	UUserSettingsSubsystem* Settings = GetUserSettings();
 	if (Settings && Index >= 0)
 	{
@@ -155,9 +147,9 @@ void USettingsMenuWidget::HandleWindowModeChanged(FString SelectedItem, ESelectI
 	}
 }
 
-void USettingsMenuWidget::HandleVSyncChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
+void USettingsMenuWidget::HandleVSyncChanged(UGDTOptionRow* Row)
 {
-	const int32 Index = ComboBoxString_vsync->GetSelectedIndex();
+	const int32 Index = Row->GetSelectedIndex();
 	UUserSettingsSubsystem* Settings = GetUserSettings();
 	if (Settings && Index >= 0)
 	{
@@ -165,9 +157,9 @@ void USettingsMenuWidget::HandleVSyncChanged(FString SelectedItem, ESelectInfo::
 	}
 }
 
-void USettingsMenuWidget::HandleQualityChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
+void USettingsMenuWidget::HandleQualityChanged(UGDTOptionRow* Row)
 {
-	const int32 Index = ComboBoxString_Quality->GetSelectedIndex();
+	const int32 Index = Row->GetSelectedIndex();
 	UUserSettingsSubsystem* Settings = GetUserSettings();
 	if (Settings && Index >= 0)
 	{
@@ -175,9 +167,9 @@ void USettingsMenuWidget::HandleQualityChanged(FString SelectedItem, ESelectInfo
 	}
 }
 
-void USettingsMenuWidget::HandleAntiAliasingChanged(FString SelectedItem, ESelectInfo::Type SelectionType)
+void USettingsMenuWidget::HandleAntiAliasingChanged(UGDTOptionRow* Row)
 {
-	const int32 Index = ComboBoxString_AntiAliasing->GetSelectedIndex();
+	const int32 Index = Row->GetSelectedIndex();
 	UUserSettingsSubsystem* Settings = GetUserSettings();
 	if (Settings && Index >= 0)
 	{
@@ -185,26 +177,26 @@ void USettingsMenuWidget::HandleAntiAliasingChanged(FString SelectedItem, ESelec
 	}
 }
 
-void USettingsMenuWidget::HandleGammaChanged(float Value)
+void USettingsMenuWidget::HandleGammaChanged(UGDTOptionRow* Row)
 {
 	if (UUserSettingsSubsystem* Settings = GetUserSettings())
 	{
-		Settings->SetGamma(Value);
+		Settings->SetGamma(Row->GetValue());
 	}
 }
 
-void USettingsMenuWidget::HandleMusicVolumeChanged(float Value)
+void USettingsMenuWidget::HandleMusicVolumeChanged(UGDTOptionRow* Row)
 {
 	if (UUserSettingsSubsystem* Settings = GetUserSettings())
 	{
-		Settings->SetMusicVolume(Value);
+		Settings->SetMusicVolume(Row->GetValue());
 	}
 }
 
-void USettingsMenuWidget::HandleSfxVolumeChanged(float Value)
+void USettingsMenuWidget::HandleSfxVolumeChanged(UGDTOptionRow* Row)
 {
 	if (UUserSettingsSubsystem* Settings = GetUserSettings())
 	{
-		Settings->SetSfxVolume(Value);
+		Settings->SetSfxVolume(Row->GetValue());
 	}
 }
