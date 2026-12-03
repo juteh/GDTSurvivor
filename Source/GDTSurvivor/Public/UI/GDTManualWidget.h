@@ -6,6 +6,8 @@
 #include "GDTManualWidget.generated.h"
 
 class UCommonButtonBase;
+class UHorizontalBox;
+class UPanelWidget;
 class UTextBlock;
 class UWidgetSwitcher;
 
@@ -65,6 +67,37 @@ protected:
 	// Shows "2 / 4".
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UTextBlock> Text_PageNumber;
+
+	// Shows the current entry of PageTitles.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> PageTitleText;
+
+	// One text per page (tabs); the current page's text is drawn in ActiveColor, the others in InactiveColor.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> PageTabs;
+
+	// Filled with one dot per page.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UHorizontalBox> PageDots;
+
+	// Title per page, in page order.
+	UPROPERTY(EditAnywhere, Category = "Manual")
+	TArray<FText> PageTitles;
+
+	UPROPERTY(EditAnywhere, Category = "Manual|Look")
+	FLinearColor ActiveColor = FLinearColor(0.111f, 0.578f, 1.f);
+
+	UPROPERTY(EditAnywhere, Category = "Manual|Look")
+	FLinearColor InactiveColor = FLinearColor(0.270f, 0.309f, 0.381f);
+
+	UPROPERTY(EditAnywhere, Category = "Manual|Look")
+	FVector2D DotSize = FVector2D(8.f, 4.f);
+
+	UPROPERTY(EditAnywhere, Category = "Manual|Look")
+	float ActiveDotWidth = 22.f;
+
+	UPROPERTY(EditAnywhere, Category = "Manual|Look")
+	FLinearColor DotOffColor = FLinearColor(1.f, 1.f, 1.f, 0.12f);
 
 	// Optional shortcuts to flip pages (e.g. TabLeft / TabRight of InputActionDataTable: Q/E, shoulder buttons).
 	UPROPERTY(EditDefaultsOnly, Category = "Manual|Input", meta = (RowType = "/Script/CommonUI.CommonInputActionDataBase"))

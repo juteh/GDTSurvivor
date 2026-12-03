@@ -5,15 +5,15 @@
 #include "UpgradeSelectionWidget.generated.h"
 
 class UCommonButtonBase;
+class UGDTUpgradeButton;
 class UMetaProgressionSubsystem;
+class UPanelWidget;
 class UTextBlock;
-class UUpgradeDefinition;
 
 /**
- * Parent class of WBP_UpgradeSelection, the shop for permanent upgrades.
- * The designer has a fixed number of rows (Buy button + text, bound by name). They are filled in
- * order with the upgrades of the upgrade catalog that are sold as permanent; unused rows are hidden.
- * Each row shows "<Name> <Level>/<Max> Cost: <Cost>".
+ * Parent class of WBP_UpgradeSelection, the shop for permanent upgrades. Creates one RowClass button per upgrade
+ * of the upgrade catalog that is sold as permanent (icon, name, level pips, cost or MAX) in UpgradeList; clicking
+ * a row buys the next level. Follows UMetaProgressionSubsystem::OnMetaProgressionChanged.
  */
 UCLASS(Abstract)
 class GDTSURVIVOR_API UUpgradeSelectionWidget : public UGDTMenuWidget
@@ -25,65 +25,47 @@ protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
 
+	// Shows the player's credits.
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UTextBlock> CommonTextBlock_Money;
+	TObjectPtr<UTextBlock> MoneyText;
 
+	// Gets one RowClass widget per upgrade; children placed in the designer are only a preview.
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UCommonButtonBase> WBP_ButtonBase_Buy_1;
+	TObjectPtr<UPanelWidget> UpgradeList;
 
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UTextBlock> CommonTextBlock_Upgrade_1;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UCommonButtonBase> WBP_ButtonBase_Buy_2;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UTextBlock> CommonTextBlock_Upgrade_2;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UCommonButtonBase> WBP_ButtonBase_Buy_3;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UTextBlock> CommonTextBlock_Upgrade_3;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UCommonButtonBase> WBP_ButtonBase_Buy_4;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UTextBlock> CommonTextBlock_Upgrade_4;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UCommonButtonBase> WBP_ButtonBase_Buy_5;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UTextBlock> CommonTextBlock_Upgrade_5;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UCommonButtonBase> WBP_ButtonBase_Buy_6;
-
-	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
-	TObjectPtr<UTextBlock> CommonTextBlock_Upgrade_6;
+	UPROPERTY(EditDefaultsOnly, Category = "Shop")
+	TSubclassOf<UGDTUpgradeButton> RowClass;
 
 	// Refunds all permanent upgrades.
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
 	TObjectPtr<UCommonButtonBase> WBP_ButtonBase_Reset;
 
-private:
-	struct FUpgradeRow
-	{
-		UCommonButtonBase* BuyButton = nullptr;
-		UTextBlock* Text = nullptr;
-		const UUpgradeDefinition* Upgrade = nullptr;
-	};
+	UPROPERTY(EditAnywhere, Category = "Shop")
+	FText MoneyFormat = NSLOCTEXT("UpgradeSelection", "Money", "{0} CR");
 
+	UPROPERTY(EditAnywhere, Category = "Shop")
+	FText CostFormat = NSLOCTEXT("UpgradeSelection", "Cost", "{0} CR");
+
+	UPROPERTY(EditAnywhere, Category = "Shop")
+	FText MaxedText = NSLOCTEXT("UpgradeSelection", "Maxed", "MAX");
+
+	UPROPERTY(EditAnywhere, Category = "Shop")
+	FLinearColor CostColor = FLinearColor(1.f, 0.462f, 0.063f);
+
+	UPROPERTY(EditAnywhere, Category = "Shop")
+	FLinearColor TooExpensiveColor = FLinearColor(1.f, 0.147f, 0.111f);
+
+	UPROPERTY(EditAnywhere, Category = "Shop")
+	FLinearColor MaxedColor = FLinearColor(0.111f, 0.578f, 1.f);
+
+private:
 	UFUNCTION()
 	void Refresh();
 
-	void HandleBuyClicked(int32 RowIndex);
-
+	void HandleRowClicked(UGDTUpgradeButton* Row);
 	void HandleResetClicked();
-
 	UMetaProgressionSubsystem* GetMetaProgression() const;
 
-	TArray<FUpgradeRow> Rows;
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UGDTUpgradeButton>> Rows;
 };

@@ -11,4 +11,6 @@ colors as hex and Unreal linear values, sizes in Slate units).
 - **Values**: the design's CSS variables (colors, sizes, font). Changes are kept in the browser per design;
   *Reset values* goes back to the original.
 - Add a design: copy a file in `designs/`, change `id`, `name`, `vars`, `css`, and add a `<script>` line to `index.html`.
+- `improved.js`: shared values, base styles and a game stand-in of the "Current, improved" look; designs of that look
+  use `GDTMockups.improvedVars()`, `improvedCss` and `gameScene` / `gameCss` instead of copying them.
 - `index.html?screen=main-menu&design=improved&compare=current` opens a given choice (e.g. for screenshots).

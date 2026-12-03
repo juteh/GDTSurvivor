@@ -6,7 +6,10 @@
 
 class UTextBlock;
 
-/** Parent class of WBP_SpaceshipMenu (the pilot menu): shows the pilot's name of the current run. */
+/**
+ * Parent class of WBP_SpaceshipMenu (the hangar): shows the pilot's name of the current run, the credits and the
+ * number of bought upgrade levels.
+ */
 UCLASS(Abstract)
 class GDTSURVIVOR_API UGDTSpaceshipMenuWidget : public UGDTMenuWidget
 {
@@ -17,4 +20,13 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
 	TObjectPtr<UTextBlock> TextBlock_PlayerName;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> CreditsText;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> UpgradesText;
+
+	UPROPERTY(EditAnywhere, Category = "Hangar")
+	FText CreditsFormat = NSLOCTEXT("GDTSpaceshipMenu", "Credits", "{0} CR");
 };

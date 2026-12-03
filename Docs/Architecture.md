@@ -80,7 +80,9 @@ Menu buttons have no click logic in graphs. `WBP_ButtonBase` (C++ parent `UGDTBu
 (`UGDTUIAction` subclass: Open Level, Show Menu, Switch Screen, Close Menu, Quit Game, New Game) and an optional
 **Enabled Condition** (`UGDTUICondition`), set per button in the designer. Menus derive from `UGDTMenuWidget`
 (open/close animation, start focus, runs the actions); screens holding CommonUI stacks derive from
-`UGDTMenuRootWidget`. The menu player controller shows one screen at a time (`SwitchMenuWidget`).
+`UGDTMenuRootWidget`. The menu player controller shows one screen at a time (`SwitchMenuWidget`). In a level, the pause menu is such a screen (`WBP_PauseMenuStack`, C++ parent `UGDTPauseScreenWidget`):
+`AShipPlayerController` shows it and continues the game when its last menu closes (Resume, Back). Menus wait for
+their close animation in real time, so they also work while the game is paused.
 Button looks are CommonUI style assets (variants such as `Style_ButtonBase`), set in the button's **Style**; a
 style's text styles also style the label (`UGDTButton` → `ButtonBaseText`). No per-button colors in graphs.
 One highlight for every input: hovering moves the focus, so mouse, keyboard and controller always mark the same
@@ -90,6 +92,10 @@ button. The focused `UGDTButton` shows its optional `FocusFrame` and the style's
 a row "Label < Value >" for a list of choices or a number range; Left/Right change the value while the row has
 focus, the arrows do it for the mouse, and the menu listens to `OnValueChanged`. No dropdowns or sliders in menus. Menu styles and textures live in
 `Content/GDTSurvivor/UI/Menu/`; designs are drafted first in `Tools/UIMockups`.
+Lists that depend on data are filled at runtime, never placed by hand: the upgrade shop creates one
+`WBP_ShopUpgradeRow` per permanent upgrade, the level-up selection one `WBP_LevelUpCard` per option (both
+`UGDTUpgradeButton`: icon, name, info line, level pips), the result board one `WBP_ResultMineralRow` per
+delivered mineral type (`UGDTResultBoardWidget`, color from `UMineralDefinition.Color`).
 Step-by-step: [Guides/AddingAUIAction.md](Guides/AddingAUIAction.md).
 
 ### Loading screen
@@ -270,7 +276,7 @@ Known places that do not follow this document yet, in planned order:
 
 - [x] **Stats are spread over four places** → `UShipStatsComponent` on the player ship (health, shield incl. recharge, fire rate, damage, pickup range; level-up and permanent upgrades as modifiers). Enemies still use `BP_HealthComponent`.
 - [x] **HUD is updated from outside** → `UPlayerHUDWidget` (parent of `WBP_HUD`) listens to `UShipStatsComponent` (health, shield) and `AShipPlayerState` (score, level, experience, upgrade list). `UpdatePlayerHUD` / `UpdateLevelHUD` are gone.
-- [x] **Upgrades are hardcoded** → one `UUpgradeDefinition` per upgrade in `Core/Upgrades/`, listed in `DA_UpgradeCatalog` (set in Project Settings > Game > GDTSurvivor). Level-up choice, permanent shop, HUD list and ship stats all read the definitions; `EUpgradeType` and the byte/if-chains are gone. *The shop still has six fixed rows in the designer.*
+- [x] **Upgrades are hardcoded** → one `UUpgradeDefinition` per upgrade in `Core/Upgrades/`, listed in `DA_UpgradeCatalog` (set in Project Settings > Game > GDTSurvivor). Level-up choice, permanent shop, HUD list and ship stats all read the definitions; `EUpgradeType` and the byte/if-chains are gone.
 - [x] **`state` slot was loaded and written by eight Blueprints** → `URunStateSubsystem` (slot `runstate`). Menus call it. (The campaign levels and their carried score/health are gone; only the endless mode is left.)
 - [x] **Settings save was a Blueprint SaveGame loaded by `WBP_Settings` and the main menu level Blueprints** → `UUserSettingsSubsystem` (slot `usersettings`) applies volumes, anti-aliasing and gamma at startup and on every map; graphics stay in `UGameUserSettings`. `USettingsMenuWidget` (parent of `WBP_Settings`) only shows and forwards values. The settings menu is pushed onto `WBP_MainMenuStack`'s `MenuStack` and closes with `DeactivateWidget`.
 - [ ] **Highscore save is a Blueprint SaveGame** (`HighscoreSave`) loaded by several widgets and the GameMode. → Highscore subsystem.

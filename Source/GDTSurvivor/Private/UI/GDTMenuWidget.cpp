@@ -4,16 +4,13 @@
 #include "Blueprint/WidgetTree.h"
 #include "CommonButtonBase.h"
 #include "CommonTextBlock.h"
-#include "Engine/World.h"
 #include "Game/GDTMenuPlayerController.h"
-#include "TimerManager.h"
 #include "UI/Actions/GDTUIAction.h"
 #include "UI/GDTMenuRootWidget.h"
 
 void UGDTMenuWidget::RunAction(const UGDTUIAction& Action)
 {
-	UWorld* World = GetWorld();
-	if (!World || World->GetTimerManager().IsTimerActive(CloseTimer))
+	if (CloseTickerHandle.IsValid())
 	{
 		return;
 	}
@@ -38,13 +35,15 @@ void UGDTMenuWidget::RunAction(const UGDTUIAction& Action)
 	}
 
 	const TWeakObjectPtr<const UGDTUIAction> WeakAction(&Action);
-	World->GetTimerManager().SetTimer(CloseTimer, FTimerDelegate::CreateWeakLambda(this, [this, WeakAction]()
+	CloseTickerHandle = FTSTicker::GetCoreTicker().AddTicker(FTickerDelegate::CreateWeakLambda(this, [this, WeakAction](float)
 	{
+		CloseTickerHandle.Reset();
 		if (const UGDTUIAction* PendingAction = WeakAction.Get())
 		{
 			PendingAction->Execute(*this);
 		}
-	}), CloseDelay, false);
+		return false;
+	}), CloseDelay);
 }
 
 UGDTMenuRootWidget* UGDTMenuWidget::GetMenuRoot() const
@@ -89,9 +88,10 @@ void UGDTMenuWidget::NativeOnActivated()
 
 void UGDTMenuWidget::NativeDestruct()
 {
-	if (const UWorld* World = GetWorld())
+	if (CloseTickerHandle.IsValid())
 	{
-		World->GetTimerManager().ClearTimer(CloseTimer);
+		FTSTicker::GetCoreTicker().RemoveTicker(CloseTickerHandle);
+		CloseTickerHandle.Reset();
 	}
 
 	Super::NativeDestruct();

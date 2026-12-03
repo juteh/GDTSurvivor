@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "CommonActivatableWidget.h"
+#include "Containers/Ticker.h"
 #include "GDTMenuWidget.generated.h"
 
 class UCommonTextBlock;
@@ -56,5 +57,6 @@ protected:
 private:
 	UWidgetAnimation* FindOpenAnimation() const;
 
-	FTimerHandle CloseTimer;
+	// Waits CloseDelay in real time, so closing also works while the game is paused (pause menu).
+	FTSTicker::FDelegateHandle CloseTickerHandle;
 };

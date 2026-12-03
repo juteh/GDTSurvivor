@@ -1,7 +1,11 @@
 #include "UI/GDTManualWidget.h"
 
 #include "CommonButtonBase.h"
+#include "Blueprint/WidgetTree.h"
+#include "Components/HorizontalBox.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+#include "UI/GDTIndicators.h"
 #include "Components/WidgetSwitcher.h"
 #include "Input/CommonUIInputTypes.h"
 
@@ -110,6 +114,33 @@ void UGDTManualWidget::UpdatePageControls()
 	if (Text_PageNumber)
 	{
 		Text_PageNumber->SetText(FText::Format(LOCTEXT("PageNumber", "{0} / {1}"), PageIndex + 1, PageCount));
+	}
+
+	if (PageTitleText && PageTitles.IsValidIndex(PageIndex))
+	{
+		PageTitleText->SetText(PageTitles[PageIndex]);
+	}
+
+	if (PageTabs)
+	{
+		for (int32 Index = 0; Index < PageTabs->GetChildrenCount(); ++Index)
+		{
+			if (UTextBlock* Tab = Cast<UTextBlock>(PageTabs->GetChildAt(Index)))
+			{
+				Tab->SetColorAndOpacity(Index == PageIndex ? ActiveColor : InactiveColor);
+			}
+		}
+	}
+
+	if (PageDots && WidgetTree)
+	{
+		PageDots->ClearChildren();
+		for (int32 Index = 0; Index < PageCount; ++Index)
+		{
+			const bool bActive = Index == PageIndex;
+			GDTIndicators::AddBar(*WidgetTree, *PageDots, FVector2D(bActive ? ActiveDotWidth : DotSize.X, DotSize.Y),
+				bActive ? ActiveColor : DotOffColor, Index + 1 < PageCount ? 6.f : 0.f, false);
+		}
 	}
 }
 

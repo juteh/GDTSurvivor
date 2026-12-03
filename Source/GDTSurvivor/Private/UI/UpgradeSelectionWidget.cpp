@@ -1,50 +1,35 @@
 #include "UI/UpgradeSelectionWidget.h"
 
 #include "CommonButtonBase.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
 #include "Progression/MetaProgressionSubsystem.h"
+#include "UI/GDTUpgradeButton.h"
 #include "Upgrades/UpgradeCatalog.h"
 #include "Upgrades/UpgradeDefinition.h"
-
-#define LOCTEXT_NAMESPACE "UpgradeSelection"
 
 void UUpgradeSelectionWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
 
-	Rows = {
-		{WBP_ButtonBase_Buy_1, CommonTextBlock_Upgrade_1},
-		{WBP_ButtonBase_Buy_2, CommonTextBlock_Upgrade_2},
-		{WBP_ButtonBase_Buy_3, CommonTextBlock_Upgrade_3},
-		{WBP_ButtonBase_Buy_4, CommonTextBlock_Upgrade_4},
-		{WBP_ButtonBase_Buy_5, CommonTextBlock_Upgrade_5},
-		{WBP_ButtonBase_Buy_6, CommonTextBlock_Upgrade_6},
-	};
-
-	// Fill the rows in catalog order with the upgrades that are sold as permanent.
-	int32 RowIndex = 0;
-	if (const UUpgradeCatalog* Catalog = UUpgradeCatalog::Get())
+	// One row per upgrade sold as permanent, in catalog order.
+	const UUpgradeCatalog* Catalog = UUpgradeCatalog::Get();
+	if (UpgradeList && Catalog && RowClass)
 	{
+		UpgradeList->ClearChildren();
 		for (const UUpgradeDefinition* Upgrade : Catalog->Upgrades)
 		{
-			if (Upgrade && Upgrade->bSellAsPermanent && Rows.IsValidIndex(RowIndex))
+			if (!Upgrade || !Upgrade->bSellAsPermanent)
 			{
-				Rows[RowIndex++].Upgrade = Upgrade;
+				continue;
 			}
+			UGDTUpgradeButton* Row = CreateWidget<UGDTUpgradeButton>(this, RowClass);
+			Row->SetUpgrade(Upgrade, 0, Upgrade->MaxPermanentLevel, false);
+			Row->OnClicked().AddWeakLambda(this, [this, Row]() { HandleRowClicked(Row); });
+			UpgradeList->AddChild(Row);
+			Rows.Add(Row);
 		}
-	}
-
-	for (int32 Index = 0; Index < Rows.Num(); ++Index)
-	{
-		const FUpgradeRow& Row = Rows[Index];
-		if (!Row.Upgrade)
-		{
-			Row.BuyButton->SetVisibility(ESlateVisibility::Collapsed);
-			Row.Text->SetVisibility(ESlateVisibility::Collapsed);
-			continue;
-		}
-		Row.BuyButton->OnClicked().AddWeakLambda(this, [this, Index]() { HandleBuyClicked(Index); });
 	}
 
 	if (WBP_ButtonBase_Reset)
@@ -82,33 +67,42 @@ void UUpgradeSelectionWidget::Refresh()
 		return;
 	}
 
-	CommonTextBlock_Money->SetText(FText::Format(LOCTEXT("Money", "Money: {0}"), MetaProgression->GetMoney()));
-
-	for (const FUpgradeRow& Row : Rows)
+	if (MoneyText)
 	{
-		if (!Row.Upgrade)
+		MoneyText->SetText(FText::Format(MoneyFormat, MetaProgression->GetMoney()));
+	}
+
+	for (UGDTUpgradeButton* Row : Rows)
+	{
+		const UUpgradeDefinition* Upgrade = Row->GetUpgrade();
+		if (!Upgrade)
 		{
 			continue;
 		}
 
-		const int32 Level = MetaProgression->GetUpgradeLevel(Row.Upgrade);
-		const int32 MaxLevel = Row.Upgrade->MaxPermanentLevel;
+		const int32 Level = MetaProgression->GetUpgradeLevel(Upgrade);
+		const int32 MaxLevel = Upgrade->MaxPermanentLevel;
+		Row->SetUpgrade(Upgrade, Level, MaxLevel, false);
 
-		const FText Text = Level >= MaxLevel
-			? FText::Format(LOCTEXT("RowMaxed", "{0} {1}/{2} MAX"), Row.Upgrade->DisplayName, Level, MaxLevel)
-			: FText::Format(LOCTEXT("Row", "{0} {1}/{2} Cost: {3}"), Row.Upgrade->DisplayName, Level, MaxLevel, Row.Upgrade->PermanentCost);
-		Row.Text->SetText(Text);
-
-		Row.BuyButton->SetIsEnabled(MetaProgression->CanBuyUpgrade(Row.Upgrade));
+		if (Level >= MaxLevel)
+		{
+			Row->SetInfo(MaxedText, MaxedColor);
+		}
+		else
+		{
+			// Rows stay focusable when the player cannot pay, so they still show their description.
+			const FLinearColor Color = MetaProgression->CanBuyUpgrade(Upgrade) ? CostColor : TooExpensiveColor;
+			Row->SetInfo(FText::Format(CostFormat, Upgrade->PermanentCost), Color);
+		}
 	}
 }
 
-void UUpgradeSelectionWidget::HandleBuyClicked(int32 RowIndex)
+void UUpgradeSelectionWidget::HandleRowClicked(UGDTUpgradeButton* Row)
 {
 	UMetaProgressionSubsystem* MetaProgression = GetMetaProgression();
-	if (MetaProgression && Rows.IsValidIndex(RowIndex))
+	if (MetaProgression && Row && MetaProgression->CanBuyUpgrade(Row->GetUpgrade()))
 	{
-		MetaProgression->BuyUpgrade(Rows[RowIndex].Upgrade);
+		MetaProgression->BuyUpgrade(Row->GetUpgrade());
 	}
 }
 
@@ -125,5 +119,3 @@ UMetaProgressionSubsystem* UUpgradeSelectionWidget::GetMetaProgression() const
 	const UGameInstance* GameInstance = GetGameInstance();
 	return GameInstance ? GameInstance->GetSubsystem<UMetaProgressionSubsystem>() : nullptr;
 }
-
-#undef LOCTEXT_NAMESPACE

@@ -1,7 +1,6 @@
 #include "Game/ShipPlayerController.h"
 
 #include "Blueprint/UserWidget.h"
-#include "Blueprint/WidgetBlueprintLibrary.h"
 #include "Blueprint/WidgetLayoutLibrary.h"
 #include "Engine/Engine.h"
 #include "Engine/LocalPlayer.h"
@@ -116,7 +115,7 @@ void AShipPlayerController::ShowNextLevelUpSelection()
 	}
 
 	LevelUpWidget = CreateWidget<UUserWidget>(this, LevelUpSelectionClass);
-	ShowPausingScreen(LevelUpWidget, false);
+	ShowPausingScreen(LevelUpWidget);
 }
 
 void AShipPlayerController::CloseLevelUpSelection()
@@ -141,10 +140,29 @@ void AShipPlayerController::CloseLevelUpSelection()
 
 void AShipPlayerController::ShowPauseMenu()
 {
-	if (PauseMenuClass)
+	if (!PauseMenuClass || PauseMenuWidget)
 	{
-		ShowPausingScreen(CreateWidget<UUserWidget>(this, PauseMenuClass), false);
+		return;
 	}
+
+	// The menu keeps the focus; Back (Esc / B) closes it.
+	PauseMenuWidget = CreateWidget<UUserWidget>(this, PauseMenuClass);
+	ShowPausingScreen(PauseMenuWidget);
+}
+
+void AShipPlayerController::ClosePauseMenu()
+{
+	if (!PauseMenuWidget)
+	{
+		return;
+	}
+
+	PauseMenuWidget->RemoveFromParent();
+	PauseMenuWidget = nullptr;
+
+	SetPause(false);
+	SetInputMode(FInputModeGameOnly());
+	SetShowMouseCursor(false);
 }
 
 void AShipPlayerController::ClientShowResults_Implementation()
@@ -158,29 +176,18 @@ void AShipPlayerController::ClientShowResults_Implementation()
 	UWidgetLayoutLibrary::RemoveAllWidgets(this);
 	HUDWidget = nullptr;
 	LevelUpWidget = nullptr;
+	PauseMenuWidget = nullptr;
 	PendingLevelUps = 0;
 
-	ShowPausingScreen(CreateWidget<UUserWidget>(this, ResultBoardClass), true);
+	ShowPausingScreen(CreateWidget<UUserWidget>(this, ResultBoardClass));
 }
 
-void AShipPlayerController::ShowPausingScreen(UUserWidget* Screen, bool bUIOnly)
+void AShipPlayerController::ShowPausingScreen(UUserWidget* Screen)
 {
-	Screen->AddToViewport();
 	SetPause(true);
 	SetShowMouseCursor(true);
 
-	if (bUIOnly)
-	{
-		FInputModeUIOnly InputMode;
-		InputMode.SetWidgetToFocus(Screen->TakeWidget());
-		SetInputMode(InputMode);
-	}
-	else
-	{
-		FInputModeGameAndUI InputMode;
-		InputMode.SetWidgetToFocus(Screen->TakeWidget());
-		SetInputMode(InputMode);
-		// Keeps keyboard input (e.g. the pause key) working while the screen is open, like before.
-		UWidgetBlueprintLibrary::SetFocusToGameViewport();
-	}
+	// Input mode first: the screen's menus set the focus to their start button when they are shown.
+	SetInputMode(FInputModeUIOnly());
+	Screen->AddToViewport();
 }

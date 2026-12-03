@@ -20,7 +20,8 @@ Existing events (`EObjectiveEvent`): `MineralCollected`, `EnemyDestroyed`.
    |---|---|
    | **Counted Event** | The event that adds one progress step. |
    | **Can Complete** | Off for objectives that only collect (like endless mode). |
-   | **Progress Format** | HUD text while running. Placeholders: `{Current}`, `{Required}`, `{Stored}`. Example: `Kill all enemies. {Current}/{Required}` |
+   | **Title** | Short name shown above the progress text in the HUD, e.g. `DESTROY ALL ENEMIES`. Empty = no title line. |
+   | **Progress Format** | HUD text while running. Placeholders: `{Current}`, `{Required}`, `{Stored}`. Keep it short, the title already says what to do. Example: `{Current} / {Required} destroyed` |
    | **Completed Text** | HUD text once complete, e.g. `All enemies destroyed.` |
 
 3. In the level, select the `BP_ObjectiveHandler` actor and set **Current Objective** to the new class and

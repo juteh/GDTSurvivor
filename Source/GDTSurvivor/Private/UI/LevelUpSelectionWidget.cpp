@@ -1,20 +1,16 @@
 #include "UI/LevelUpSelectionWidget.h"
 
 #include "CommonButtonBase.h"
+#include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
 #include "Game/ShipPlayerController.h"
 #include "Game/ShipPlayerState.h"
+#include "UI/GDTUpgradeButton.h"
 #include "Upgrades/UpgradeDefinition.h"
 
 void ULevelUpSelectionWidget::NativeOnInitialized()
 {
 	Super::NativeOnInitialized();
-
-	OptionButtons = {WBP_ButtonBase_Upgrade_1, WBP_ButtonBase_Upgrade_2, WBP_ButtonBase_Upgrade_3};
-	for (int32 Index = 0; Index < OptionButtons.Num(); ++Index)
-	{
-		OptionButtons[Index]->OnClicked().AddWeakLambda(this, [this, Index]() { HandleOptionClicked(Index); });
-	}
 
 	if (WBP_ButtonBase_Skip)
 	{
@@ -26,25 +22,49 @@ void ULevelUpSelectionWidget::NativeConstruct()
 {
 	Super::NativeConstruct();
 
+	const AShipPlayerState* PlayerState = GetOwningPlayerState<AShipPlayerState>();
+
 	Options.Reset();
-	if (const AShipPlayerState* PlayerState = GetOwningPlayerState<AShipPlayerState>())
+	OptionButtons.Reset();
+	if (OptionBox)
 	{
-		Options.Append(PlayerState->GetLevelUpOptions(OptionButtons.Num()));
+		OptionBox->ClearChildren();
+	}
+	if (PlayerState)
+	{
+		Options.Append(PlayerState->GetLevelUpOptions(OptionCount));
 	}
 
-	for (int32 Index = 0; Index < OptionButtons.Num(); ++Index)
+	if (LevelText && PlayerState)
 	{
-		UCommonButtonBase* Button = OptionButtons[Index];
-		if (!Options.IsValidIndex(Index))
-		{
-			Button->SetVisibility(ESlateVisibility::Collapsed);
-			continue;
-		}
-
-		Button->SetVisibility(ESlateVisibility::Visible);
-		SetButtonLabel(Button, Options[Index]->DisplayName);
-		Button->SetToolTipText(Options[Index]->Description);
+		LevelText->SetText(FText::Format(LevelFormat, PlayerState->GetPlayerLevel()));
 	}
+
+	for (int32 Index = 0; Index < Options.Num() && OptionBox && OptionClass; ++Index)
+	{
+		const UUpgradeDefinition* Upgrade = Options[Index];
+		UGDTUpgradeButton* Button = CreateWidget<UGDTUpgradeButton>(this, OptionClass);
+		Button->SetUpgrade(Upgrade, PlayerState->GetUpgradeStackCount(Upgrade), Upgrade->MaxLevelUpStacks, true);
+		Button->SetInfo(Upgrade->Description, InfoColor);
+		Button->OnClicked().AddWeakLambda(this, [this, Index]() { HandleOptionClicked(Index); });
+		OptionBox->AddChild(Button);
+		OptionButtons.Add(Button);
+	}
+
+	// Shown directly in the viewport (not in a stack): give the first card the focus here.
+	if (UWidget* FocusTarget = GetDesiredFocusTarget())
+	{
+		FocusTarget->SetFocus();
+	}
+}
+
+UWidget* ULevelUpSelectionWidget::NativeGetDesiredFocusTarget() const
+{
+	if (!OptionButtons.IsEmpty())
+	{
+		return OptionButtons[0];
+	}
+	return WBP_ButtonBase_Skip ? WBP_ButtonBase_Skip.Get() : Super::NativeGetDesiredFocusTarget();
 }
 
 void ULevelUpSelectionWidget::HandleOptionClicked(int32 OptionIndex)
@@ -60,14 +80,6 @@ void ULevelUpSelectionWidget::HandleOptionClicked(int32 OptionIndex)
 void ULevelUpSelectionWidget::HandleSkipClicked()
 {
 	FinishSelection();
-}
-
-void ULevelUpSelectionWidget::SetButtonLabel(UCommonButtonBase* Button, const FText& Label)
-{
-	if (UTextBlock* Text = Cast<UTextBlock>(Button->GetWidgetFromName(TEXT("ButtonBaseText"))))
-	{
-		Text->SetText(Label);
-	}
 }
 
 void ULevelUpSelectionWidget::FinishSelection()

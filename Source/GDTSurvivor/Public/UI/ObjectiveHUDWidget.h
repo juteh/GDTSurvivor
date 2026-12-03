@@ -6,6 +6,7 @@
 
 class AObjective;
 class AShipGameState;
+class UProgressBar;
 class UTextBlock;
 
 /**
@@ -27,6 +28,14 @@ protected:
 
 	UPROPERTY(BlueprintReadOnly, meta = (BindWidget))
 	TObjectPtr<UTextBlock> TextBlock_ObjectiveComplete;
+
+	// The active objective's title; collapsed when it has none.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> TextBlock_Title;
+
+	// Progress / Required of the active objective.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UProgressBar> ObjectiveProgress;
 
 private:
 	UFUNCTION()

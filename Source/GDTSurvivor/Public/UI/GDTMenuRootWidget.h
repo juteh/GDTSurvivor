@@ -48,6 +48,5 @@ protected:
 	UPROPERTY(EditDefaultsOnly, Category = "Menu")
 	FName OverlayStackName = TEXT("WarningStack");
 
-private:
 	UCommonActivatableWidgetStack* FindStack(EGDTMenuLayer Layer) const;
 };

@@ -32,6 +32,9 @@ public:
 	UFUNCTION(BlueprintCallable, Category = "Screens")
 	void ShowPauseMenu();
 
+	// Removes the pause screen and continues the game. Called by UGDTPauseScreenWidget when its last menu closed.
+	void ClosePauseMenu();
+
 	// Called by the level-up selection after an option was chosen or skipped.
 	UFUNCTION(BlueprintCallable, Category = "Screens")
 	void CloseLevelUpSelection();
@@ -84,8 +87,8 @@ private:
 
 	void ShowNextLevelUpSelection();
 
-	// Adds the widget, pauses the game and gives the mouse to the UI.
-	void ShowPausingScreen(UUserWidget* Screen, bool bUIOnly);
+	// Adds the widget, pauses the game and gives mouse, keyboard and controller to the UI.
+	void ShowPausingScreen(UUserWidget* Screen);
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> HUDWidget;
@@ -93,6 +96,9 @@ private:
 
 	UPROPERTY()
 	TObjectPtr<UUserWidget> LevelUpWidget;
+
+	UPROPERTY()
+	TObjectPtr<UUserWidget> PauseMenuWidget;
 
 	// Level-ups that still wait for a selection (several can happen before the first one is closed).
 	int32 PendingLevelUps = 0;

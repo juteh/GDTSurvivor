@@ -65,6 +65,9 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Objective")
 	const FText& GetCompletedText() const { return CompletedText; }
 
+	UFUNCTION(BlueprintPure, Category = "Objective")
+	const FText& GetTitle() const { return Title; }
+
 	UPROPERTY(BlueprintAssignable, Category = "Objective")
 	FOnObjectiveChanged OnProgressChanged;
 
@@ -79,6 +82,10 @@ protected:
 	// False for endless objectives that only collect.
 	UPROPERTY(EditDefaultsOnly, Category = "Objective")
 	bool bCanComplete = true;
+
+	// Short name of the objective, shown above the progress text (e.g. "Deliver minerals").
+	UPROPERTY(EditDefaultsOnly, Category = "Objective")
+	FText Title;
 
 	// Shown while the objective runs. Placeholders: {Current}, {Required}, {Stored}.
 	UPROPERTY(EditDefaultsOnly, Category = "Objective", meta = (MultiLine = true))
