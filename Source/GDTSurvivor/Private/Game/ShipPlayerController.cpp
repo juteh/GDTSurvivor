@@ -10,7 +10,7 @@
 #include "EnhancedInputSubsystems.h"
 #include "Game/ShipPlayerState.h"
 
-void AShipPlayerController::ShowMatchResultForAllPlayers(const UObject* WorldContextObject, EMatchResult Result)
+void AShipPlayerController::ShowResultsForAllPlayers(const UObject* WorldContextObject)
 {
 	const UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
 	if (!World)
@@ -22,7 +22,7 @@ void AShipPlayerController::ShowMatchResultForAllPlayers(const UObject* WorldCon
 	{
 		if (AShipPlayerController* PlayerController = Cast<AShipPlayerController>(It->Get()))
 		{
-			PlayerController->ClientShowMatchResult(Result);
+			PlayerController->ClientShowResults();
 		}
 	}
 }
@@ -147,30 +147,20 @@ void AShipPlayerController::ShowPauseMenu()
 	}
 }
 
-void AShipPlayerController::ClientShowMatchResult_Implementation(EMatchResult Result)
+void AShipPlayerController::ClientShowResults_Implementation()
 {
-	TSubclassOf<UUserWidget> ScreenClass;
-	switch (Result)
-	{
-	case EMatchResult::Victory: ScreenClass = VictoryScreenClass; break;
-	case EMatchResult::Defeat:  ScreenClass = DefeatScreenClass; break;
-	case EMatchResult::Results: ScreenClass = ResultBoardClass; break;
-	}
-	if (!ScreenClass)
+	if (!ResultBoardClass)
 	{
 		return;
 	}
 
-	// Defeat and results replace everything on screen; victory is shown on top of the HUD.
-	if (Result != EMatchResult::Victory)
-	{
-		UWidgetLayoutLibrary::RemoveAllWidgets(this);
-		HUDWidget = nullptr;
-		LevelUpWidget = nullptr;
-		PendingLevelUps = 0;
-	}
+	// The result board replaces everything on screen.
+	UWidgetLayoutLibrary::RemoveAllWidgets(this);
+	HUDWidget = nullptr;
+	LevelUpWidget = nullptr;
+	PendingLevelUps = 0;
 
-	ShowPausingScreen(CreateWidget<UUserWidget>(this, ScreenClass), true);
+	ShowPausingScreen(CreateWidget<UUserWidget>(this, ResultBoardClass), true);
 }
 
 void AShipPlayerController::ShowPausingScreen(UUserWidget* Screen, bool bUIOnly)

@@ -4,7 +4,6 @@
 #include "Engine/World.h"
 #include "Progression/MetaProgressionSubsystem.h"
 #include "Net/UnrealNetwork.h"
-#include "Progression/RunStateSubsystem.h"
 #include "TimerManager.h"
 #include "Upgrades/UpgradeCatalog.h"
 #include "Upgrades/UpgradeDefinition.h"
@@ -56,7 +55,6 @@ void UShipStatsComponent::BeginPlay()
 	if (GetOwner()->HasAuthority())
 	{
 		ApplyPermanentUpgrades();
-		ApplyRunState();
 	}
 }
 
@@ -144,27 +142,6 @@ void UShipStatsComponent::Heal(float Amount)
 	{
 		SetHealth(Health + Amount);
 	}
-}
-
-void UShipStatsComponent::ApplyRunState()
-{
-	// The run state belongs to the local campaign; multiplayer matches always start fresh.
-	if (GetNetMode() != NM_Standalone)
-	{
-		return;
-	}
-
-	const UGameInstance* GameInstance = GetWorld()->GetGameInstance();
-	const URunStateSubsystem* RunState = GameInstance ? GameInstance->GetSubsystem<URunStateSubsystem>() : nullptr;
-	if (!RunState || !RunState->HasRun())
-	{
-		return;
-	}
-
-	// At least one point, so a level can never start with a dead ship.
-	SetHealth(FMath::Max(1.f, MaxHealth * RunState->GetHealthFraction()));
-	SetShield(MaxShield * RunState->GetShieldFraction());
-	StartShieldRecharge();
 }
 
 float UShipStatsComponent::GetBaseValue(EShipStat Stat) const

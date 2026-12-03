@@ -39,7 +39,7 @@ Guides:
  │       ├── Enemies/                     # Enemy behaviour, wave trigger
  │       ├── Upgrades/                    # Upgrade definitions and catalog
  │       ├── Minerals/                    # Mineral definitions, zones (catalog)
- │       ├── Progression/                 # Meta progression and campaign run (subsystems + saves)
+ │       ├── Progression/                 # Meta progression and current run (subsystems + saves)
  │       ├── Objectives/                  # Level objectives
  │       ├── World/                       # Endless map tiles, mineral asteroids
  │       ├── UI/                          # C++ parents of the HUD and menu widgets
@@ -48,15 +48,14 @@ Guides:
  ├── Content/GDTSurvivor/                 # Unreal assets
  │   ├── Maps/                            # Levels & menu maps
  │   │   ├── Main_Menu.umap
- │   │   ├── Level_Singleplayer1/2/3.umap
- │   │   └── FinishGameHighscoreBoard_Menu.umap
+ │   │   ├── Ship_Menu.umap
+ │   │   └── SurvivorMode/                # Level_Endless.umap + Tiles/
  │   │
  │   ├── Core/                            # Gameplay logic (Blueprints)
  │   │   ├── GameLogic/                   # GameMode, GameState, Objectives
  │   │   ├── Enemy/                       # Enemies (Turret, Mine, SpaceShip)
  │   │   ├── AI/                          # Behavior Trees (Patrol, Chase, Fire)
  │   │   ├── Projectile/                  # Projectiles (Standard, Homing, Turret)
- │   │   ├── Asteroids/                   # Asteroids & Spawner
  │   │   ├── Minerals/                    # Minerals & Resources
  │   │   ├── Spaceship/                   # Player spaceship Blueprints
  │   │   ├── Collectables/                # Collectible items (HealthPack)
@@ -66,16 +65,14 @@ Guides:
  │   │       ├── HUD/
  │   │       ├── PauseMenu/
  │   │       ├── Settings/
- │   │       ├── LevelSelection/
- │   │       ├── Victory/ & Lose/
- │   │       ├── HighscoreBoard/
- │   │       └── FinishGame/
+ │   │       ├── SpaceshipMenu/
+ │   │       ├── ResultBoard/
+ │   │       └── HighscoreBoard/
  │   │
  │   ├── Meshes/                          # 3D models
  │   ├── Materials/                       # Materials
  │   ├── Effects/                         # Particle effects (Niagara)
  │   ├── Audio/                           # Music & sound effects
- │   ├── Skyboxes/                        # Background skyboxes
  │   ├── UI/                              # UI assets (Fonts, Icons, Cursor)
  │   ├── Controller/                      # Input mappings
  │   ├── GameInstances/                   # Global GameInstance

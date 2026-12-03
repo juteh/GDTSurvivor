@@ -55,8 +55,7 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnShipDeath, UShipStatsComponent*, 
  * sources (level-ups, permanent upgrades, later buffs). Listeners (HUD, pawn) react to events;
  * nobody else stores a copy of these values. See Docs/Architecture.md.
  *
- * On BeginPlay this applies the permanent upgrades (UMetaProgressionSubsystem) and, in single player,
- * the health and shield carried over from the previous campaign level (URunStateSubsystem).
+ * On BeginPlay this applies the permanent upgrades (UMetaProgressionSubsystem).
  * Level-up modifiers are pushed by the owning pawn whenever the player state's chosen upgrades change.
  */
 UCLASS(ClassGroup = (GDTSurvivor), meta = (BlueprintSpawnableComponent))
@@ -163,8 +162,6 @@ private:
 	void RecalculateStats(const TSet<EShipStat>& Stats);
 
 	void ApplyPermanentUpgrades();
-
-	void ApplyRunState();
 
 	void SetHealth(float NewHealth);
 	void SetShield(float NewShield);

@@ -6,7 +6,6 @@
 #include "Net/UnrealNetwork.h"
 #include "Minerals/MineralCatalog.h"
 #include "Minerals/MineralDefinition.h"
-#include "Progression/RunStateSubsystem.h"
 #include "Upgrades/UpgradeCatalog.h"
 #include "Upgrades/UpgradeDefinition.h"
 
@@ -37,25 +36,6 @@ void AShipPlayerState::AddScore(int32 Amount)
 {
 	SetScore(GetScore() + Amount);
 	OnScoreChanged.Broadcast(GetScoreAsInt());
-}
-
-void AShipPlayerState::BeginPlay()
-{
-	Super::BeginPlay();
-
-	// Same rule as the ship's health: the run state belongs to the local campaign only.
-	if (!HasAuthority() || GetNetMode() != NM_Standalone)
-	{
-		return;
-	}
-
-	const UGameInstance* GameInstance = GetGameInstance();
-	const URunStateSubsystem* RunState = GameInstance ? GameInstance->GetSubsystem<URunStateSubsystem>() : nullptr;
-	if (RunState && RunState->HasRun())
-	{
-		SetScore(RunState->GetScore());
-		OnScoreChanged.Broadcast(GetScoreAsInt());
-	}
 }
 
 void AShipPlayerState::OnRep_Score()

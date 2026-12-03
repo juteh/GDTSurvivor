@@ -8,19 +8,10 @@ class UInputAction;
 class UInputMappingContext;
 class UUserWidget;
 
-UENUM(BlueprintType)
-enum class EMatchResult : uint8
-{
-	Victory,
-	Defeat,
-	// End of a timed match (endless mode): show the result board.
-	Results
-};
-
 /**
  * Parent class of BP_SpaceShipPC. Owns everything the local player sees on screen: the HUD (which contains
  * the objective HUD), the pause menu, the level-up selection (queued, pauses the game) and
- * the end-of-match screens. The GameMode only decides *that* a match ended and tells the controllers.
+ * the result board at the end of a match. The GameMode only decides *that* a match ended and tells the controllers.
  * Also owns the interface input (pause, player list), so it keeps working while the player
  * has no ship. Ship controls (move, shoot, weapons) stay on the pawn.
  * See Docs/Architecture.md, section 2.
@@ -31,12 +22,12 @@ class GDTSURVIVOR_API AShipPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
-	// Called by the GameMode (server) when the match is decided.
+	// Called by the GameMode (server) when the match is over: every player sees the result board.
 	UFUNCTION(BlueprintCallable, Category = "Screens", meta = (WorldContext = "WorldContextObject"))
-	static void ShowMatchResultForAllPlayers(const UObject* WorldContextObject, EMatchResult Result);
+	static void ShowResultsForAllPlayers(const UObject* WorldContextObject);
 
 	UFUNCTION(Client, Reliable)
-	void ClientShowMatchResult(EMatchResult Result);
+	void ClientShowResults();
 
 	UFUNCTION(BlueprintCallable, Category = "Screens")
 	void ShowPauseMenu();
@@ -75,12 +66,6 @@ protected:
 
 	UPROPERTY(EditDefaultsOnly, Category = "Screens")
 	TSubclassOf<UUserWidget> LevelUpSelectionClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Screens")
-	TSubclassOf<UUserWidget> VictoryScreenClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Screens")
-	TSubclassOf<UUserWidget> DefeatScreenClass;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Screens")
 	TSubclassOf<UUserWidget> ResultBoardClass;

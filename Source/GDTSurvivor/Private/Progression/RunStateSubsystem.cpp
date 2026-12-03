@@ -53,40 +53,6 @@ void URunStateSubsystem::SetPlayerName(const FString& PlayerName)
 	}
 }
 
-int32 URunStateSubsystem::GetCompletedLevels() const
-{
-	return SaveGame ? SaveGame->CompletedLevels : 0;
-}
-
-int32 URunStateSubsystem::GetScore() const
-{
-	return SaveGame ? SaveGame->Score : 0;
-}
-
-float URunStateSubsystem::GetHealthFraction() const
-{
-	return SaveGame ? SaveGame->HealthFraction : 1.f;
-}
-
-float URunStateSubsystem::GetShieldFraction() const
-{
-	return SaveGame ? SaveGame->ShieldFraction : 1.f;
-}
-
-void URunStateSubsystem::RecordLevelCompleted(int32 Score, float HealthFraction, float ShieldFraction)
-{
-	if (!SaveGame)
-	{
-		StartNewRun();
-	}
-
-	SaveGame->Score = Score;
-	SaveGame->HealthFraction = FMath::Clamp(HealthFraction, 0.f, 1.f);
-	SaveGame->ShieldFraction = FMath::Clamp(ShieldFraction, 0.f, 1.f);
-	++SaveGame->CompletedLevels;
-	Save();
-}
-
 void URunStateSubsystem::Save()
 {
 	UGameplayStatics::SaveGameToSlot(SaveGame, SaveSlotName, 0);

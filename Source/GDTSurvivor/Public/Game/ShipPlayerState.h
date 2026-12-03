@@ -129,9 +129,6 @@ public:
 	FOnShipMineralsChanged OnMineralsChanged;
 
 protected:
-	// Takes the score carried over from the previous campaign level (URunStateSubsystem).
-	virtual void BeginPlay() override;
-
 	virtual void OnRep_Score() override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "PlayerState", meta = (ClampMin = "1"))

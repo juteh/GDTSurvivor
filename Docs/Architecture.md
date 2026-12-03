@@ -165,7 +165,7 @@ zones, enemy types, tiles. Code reads them; nobody hardcodes these values in gra
 | Settings: volumes, anti-aliasing, gamma | Forever | `UUserSettingsSubsystem` | Needed before any level is loaded. |
 | Settings: resolution, window mode, VSync, quality | Forever | Engine `UGameUserSettings` (only changed through `UUserSettingsSubsystem`) | The engine stores them in `GameUserSettings.ini` and applies them at startup. |
 | Highscores | Forever | Highscore subsystem | Shared by all runs, shown in menus. |
-| Run progress between campaign levels (score, health carried over, completed levels) | One run, across maps | `RunState` subsystem | Must survive the map change; the PlayerState is destroyed with the level. |
+| Current run (started, pilot name) | One run, across maps | `RunState` subsystem | Must survive the map change; the PlayerState is destroyed with the level. |
 | Experience, level, chosen level-ups, score | One run inside a level | PlayerState | Replicated to everyone (player list), survives pawn death. |
 | Current health/shield, final combat values | One life | Pawn stats component | Belongs to the body in the world; recalculated from base + modifiers. |
 | Timer, objective, intensity | One match | GameState | Shared by all players, replicated. |
@@ -177,13 +177,12 @@ zones, enemy types, tiles. Code reads them; nobody hardcodes these values in gra
 | Slot | SaveGame class | Owner | Contents | Written when |
 |---|---|---|---|---|
 | `metaprogression` | `UMetaProgressionSaveGame` | `UMetaProgressionSubsystem` | Money, spent money, upgrade levels | Immediately on every change |
-| `runstate` | `URunStateSaveGame` | `URunStateSubsystem` | Player name, completed levels, score and health/shield fill ratio carried into the next level | New game, name entered, level completed |
+| `runstate` | `URunStateSaveGame` | `URunStateSubsystem` | Player name | New game, name entered |
 | `usersettings` | `UUserSettingsSaveGame` | `UUserSettingsSubsystem` | Music/effects volume, anti-aliasing, gamma | Settings menu closed (only if something changed) |
 | `highscore` | `HighscoreSave` (BP) | → Highscore subsystem (planned) | Name + score list | Run finished |
 
 **Applying saved data at level start:** the subsystem only *provides* data. The owner of the value asks for it
-**once**, at a single, documented place, when it begins play: `UShipStatsComponent` takes permanent upgrades and
-the carried health/shield, `AShipPlayerState` takes the carried score.
+**once**, at a single, documented place, when it begins play: `UShipStatsComponent` takes the permanent upgrades.
 Loading the same slot in several classes leads to values overwriting each other (this happened with the
 permanent health/shield upgrades).
 
@@ -245,7 +244,7 @@ Tile map (designer)                    DA_MineralCatalog (designer)            T
   | `Enemies/` | Enemy behaviour, spawning |
   | `Upgrades/` | Upgrade definitions and catalog |
   | `Minerals/` | Mineral definitions, catalog with sizes and zones |
-  | `Progression/` | Meta progression and campaign run: subsystems and their save games |
+  | `Progression/` | Meta progression and the current run: subsystems and their save games |
   | `UserSettings/` | Player settings (audio, graphics): subsystem and its save game |
   | `Objectives/` | Level objectives |
   | `World/` | Endless map tiles, mineral asteroids and other level actors |
@@ -272,10 +271,10 @@ Known places that do not follow this document yet, in planned order:
 - [x] **Stats are spread over four places** → `UShipStatsComponent` on the player ship (health, shield incl. recharge, fire rate, damage, pickup range; level-up and permanent upgrades as modifiers). Enemies still use `BP_HealthComponent`.
 - [x] **HUD is updated from outside** → `UPlayerHUDWidget` (parent of `WBP_HUD`) listens to `UShipStatsComponent` (health, shield) and `AShipPlayerState` (score, level, experience, upgrade list). `UpdatePlayerHUD` / `UpdateLevelHUD` are gone.
 - [x] **Upgrades are hardcoded** → one `UUpgradeDefinition` per upgrade in `Core/Upgrades/`, listed in `DA_UpgradeCatalog` (set in Project Settings > Game > GDTSurvivor). Level-up choice, permanent shop, HUD list and ship stats all read the definitions; `EUpgradeType` and the byte/if-chains are gone. *The shop still has six fixed rows in the designer.*
-- [x] **`state` slot was loaded and written by eight Blueprints** → `URunStateSubsystem` (slot `runstate`). Menus call it; ship stats and player state read their start values from it; `CheckWinCondition` calls `RecordLevelCompleted`.
+- [x] **`state` slot was loaded and written by eight Blueprints** → `URunStateSubsystem` (slot `runstate`). Menus call it. (The campaign levels and their carried score/health are gone; only the endless mode is left.)
 - [x] **Settings save was a Blueprint SaveGame loaded by `WBP_Settings` and the main menu level Blueprints** → `UUserSettingsSubsystem` (slot `usersettings`) applies volumes, anti-aliasing and gamma at startup and on every map; graphics stay in `UGameUserSettings`. `USettingsMenuWidget` (parent of `WBP_Settings`) only shows and forwards values. The settings menu is pushed onto `WBP_MainMenuStack`'s `MenuStack` and closes with `DeactivateWidget`.
 - [ ] **Highscore save is a Blueprint SaveGame** (`HighscoreSave`) loaded by several widgets and the GameMode. → Highscore subsystem.
-- [x] **GameMode creates widgets** → `AShipPlayerController` (parent of `BP_SpaceShipPC`) creates HUD and tutorial, shows the pause menu, queues the level-up selection on `AShipPlayerState.OnLevelUp`, and shows the end screens. The GameMode only calls `ShowMatchResultForAllPlayers(Victory/Defeat/Results)`. The weapon icon follows `APlayerSpaceShipPawn.OnWeaponChanged`.
+- [x] **GameMode creates widgets** → `AShipPlayerController` (parent of `BP_SpaceShipPC`) creates HUD and tutorial, shows the pause menu, queues the level-up selection on `AShipPlayerState.OnLevelUp`, and shows the result board at the end of a match. The GameMode only calls `ShowResultsForAllPlayers`. The weapon icon follows `APlayerSpaceShipPawn.OnWeaponChanged`.
 - [x] **Objective HUD was created and updated by the GameMode; objective types were told apart by casts** → `AObjective` (parent of `BP_ObjectiveBase`; children only set data: counted event, can complete, texts), active objective in `AShipGameState`, `UObjectiveHUDWidget` (parent of `WBP_HUD_Objective`) listens to both. The GameMode reports `ReportObjectiveEvent(MineralCollected / EnemyDestroyed)`. Step-by-step: [Guides/AddingAnObjective.md](Guides/AddingAnObjective.md).
 - [x] **The pawn decided the defeat** → `AShipGameModeBase` (parent of `BP_GameMode_Base`) listens to every player ship's `UShipStatsComponent.OnDeath` and calls `OnPlayerShipDestroyed` (Blueprint) one frame later.
 - [x] **Input lived on the pawn** → interface input (pause, tutorial, player list) is `IMC_Interface` with `IA_Pause`, `IA_ToggleTutorial`, `IA_TogglePlayerList`, added and bound by `AShipPlayerController`, so it works without a ship. Ship controls (move, shoot, weapons) stay on the pawn (`IMC_ControllerMapping`). *The player list widget itself is still owned by `BP_SpaceShipPC` (`OnTogglePlayerList`); it moves to C++ with the `PlayerArray` item.*
