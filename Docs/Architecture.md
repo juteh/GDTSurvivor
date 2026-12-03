@@ -75,6 +75,21 @@ Menu maps (`Main_Menu`, `Ship_Menu`) use `AGDTMenuPlayerController`: the map's G
 subclass (`PC_Player`, `PC_ShipMenu`), and that subclass only sets `MenuWidgetClass`, the menu stack opened at
 begin play.
 
+### Menus and UI actions
+Menu buttons have no click logic in graphs. `WBP_ButtonBase` (C++ parent `UGDTButton`) carries a **Click Action**
+(`UGDTUIAction` subclass: Open Level, Show Menu, Switch Screen, Close Menu, Quit Game, New Game) and an optional
+**Enabled Condition** (`UGDTUICondition`), set per button in the designer. Menus derive from `UGDTMenuWidget`
+(open/close animation, start focus, runs the actions); screens holding CommonUI stacks derive from
+`UGDTMenuRootWidget`. The menu player controller shows one screen at a time (`SwitchMenuWidget`).
+Button looks are CommonUI style assets (variants such as `Style_ButtonBase`), set in the button's **Style**; a
+style's text styles also style the label (`UGDTButton` → `ButtonBaseText`). No per-button colors in graphs.
+One highlight for every input: hovering moves the focus, so mouse, keyboard and controller always mark the same
+button. The focused `UGDTButton` shows its optional `FocusFrame` and the style's hovered text style, and its
+**Description** appears in the menu's optional `DescriptionText`. The main menu's Continue is a `UGDTContinueCard`
+(pilot, money, bought upgrade levels; collapsed without a run). Menu styles and textures live in
+`Content/GDTSurvivor/UI/Menu/`; designs are drafted first in `Tools/UIMockups`.
+Step-by-step: [Guides/AddingAUIAction.md](Guides/AddingAUIAction.md).
+
 ### Loading screen
 `UGDTLoadingScreenSubsystem` (GameInstance subsystem) shows the loading screen on every map change through the
 engine's movie player. Nobody else shows a loading screen; menus just call `OpenLevel`. The widget and minimum

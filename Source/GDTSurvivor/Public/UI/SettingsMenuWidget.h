@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "CommonActivatableWidget.h"
+#include "UI/GDTMenuWidget.h"
 #include "Types/SlateEnums.h"
 #include "SettingsMenuWidget.generated.h"
 
@@ -15,7 +15,7 @@ class UUserSettingsSubsystem;
  * The option lists are created here, so an option's index always matches the value it stands for.
  */
 UCLASS(Abstract)
-class GDTSURVIVOR_API USettingsMenuWidget : public UCommonActivatableWidget
+class GDTSURVIVOR_API USettingsMenuWidget : public UGDTMenuWidget
 {
 	GENERATED_BODY()
 

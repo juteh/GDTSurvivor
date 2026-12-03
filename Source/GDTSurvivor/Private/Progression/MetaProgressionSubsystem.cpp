@@ -35,6 +35,16 @@ int32 UMetaProgressionSubsystem::GetUpgradeLevel(const UUpgradeDefinition* Upgra
 	return Upgrade ? SaveGame->UpgradeLevelsById.FindRef(Upgrade->UpgradeId) : 0;
 }
 
+int32 UMetaProgressionSubsystem::GetBoughtUpgradeLevels() const
+{
+	int32 Levels = 0;
+	for (const TPair<FName, int32>& Entry : SaveGame->UpgradeLevelsById)
+	{
+		Levels += Entry.Value;
+	}
+	return Levels;
+}
+
 bool UMetaProgressionSubsystem::CanBuyUpgrade(const UUpgradeDefinition* Upgrade) const
 {
 	return Upgrade

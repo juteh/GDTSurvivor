@@ -1,0 +1,40 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+	<meta charset="utf-8">
+	<title>GDT UI Mockups</title>
+	<link rel="stylesheet" href="mockups.css">
+</head>
+<body>
+	<header class="toolbar">
+		<strong>GDT UI Mockups</strong>
+		<label>Screen <select id="sel-screen"></select></label>
+		<label>Design <select id="sel-design"></select></label>
+		<label><input type="checkbox" id="chk-compare"> Compare with</label>
+		<select id="sel-compare" disabled></select>
+		<label>Input <select id="sel-input"><option value="kb">Keyboard &amp; mouse</option><option value="pad">Controller</option></select></label>
+		<span class="spacer"></span>
+		<button id="btn-reset" title="Back to the design's original values">Reset values</button>
+		<button id="btn-plan" title="Values and structure for building it in Unreal">Build plan</button>
+	</header>
+	<main>
+		<section id="stages" class="stages"></section>
+		<aside class="panel">
+			<h2 id="panel-title">Values</h2>
+			<p id="panel-notes" class="muted"></p>
+			<div id="panel-values"></div>
+		</aside>
+	</main>
+	<dialog id="dlg-plan">
+		<pre id="plan-text"></pre>
+		<form method="dialog"><button id="btn-copy" type="button">Copy</button> <button>Close</button></form>
+	</dialog>
+
+	<!-- Classic scripts (no modules), so the page works from file:// without a server. -->
+	<script src="mockups.js"></script>
+	<script src="screens/main-menu.js"></script>
+	<script src="designs/main-menu-current.js"></script>
+	<script src="designs/main-menu-improved.js"></script>
+	<script src="app.js"></script>
+</body>
+</html>

@@ -1,7 +1,7 @@
 #pragma once
 
 #include "CoreMinimal.h"
-#include "CommonActivatableWidget.h"
+#include "UI/GDTMenuWidget.h"
 #include "UpgradeSelectionWidget.generated.h"
 
 class UCommonButtonBase;
@@ -16,7 +16,7 @@ class UUpgradeDefinition;
  * Each row shows "<Name> <Level>/<Max> Cost: <Cost>".
  */
 UCLASS(Abstract)
-class GDTSURVIVOR_API UUpgradeSelectionWidget : public UCommonActivatableWidget
+class GDTSURVIVOR_API UUpgradeSelectionWidget : public UGDTMenuWidget
 {
 	GENERATED_BODY()
 

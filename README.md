@@ -24,6 +24,7 @@ Guides:
 - [Adding an objective](Docs/Guides/AddingAnObjective.md)
 - [Adding a tile](Docs/Guides/AddingATile.md)
 - [Minerals and tile asteroids](Docs/Guides/MineralsAndTileAsteroids.md)
+- [Menu buttons and UI actions](Docs/Guides/AddingAUIAction.md)
 
 ## Project Structure
  

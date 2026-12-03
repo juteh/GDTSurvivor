@@ -137,3 +137,7 @@ hooks/pre-push
 # Python Cache (Tools scripts)  #
 #################################
 __pycache__/
+
+# Locally installed agent skills
+.agents/
+skills-lock.json

@@ -31,6 +31,10 @@ public:
 	UFUNCTION(BlueprintPure, Category = "MetaProgression")
 	int32 GetUpgradeLevel(const UUpgradeDefinition* Upgrade) const;
 
+	// All bought upgrade levels together, e.g. 3 = one upgrade at level 2 and one at level 1.
+	UFUNCTION(BlueprintPure, Category = "MetaProgression")
+	int32 GetBoughtUpgradeLevels() const;
+
 	UFUNCTION(BlueprintPure, Category = "MetaProgression")
 	bool CanBuyUpgrade(const UUpgradeDefinition* Upgrade) const;
 
