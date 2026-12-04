@@ -23,6 +23,6 @@ void UGDTSpaceshipMenuWidget::NativeConstruct()
 	}
 	if (MetaProgression && UpgradesText)
 	{
-		UpgradesText->SetText(FText::AsNumber(MetaProgression->GetBoughtUpgradeLevels()));
+		UpgradesText->SetText(FText::AsNumber(MetaProgression->GetTotalOwnedItems()));
 	}
 }

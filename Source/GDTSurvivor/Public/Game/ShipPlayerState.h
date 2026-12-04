@@ -3,8 +3,12 @@
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerState.h"
 #include "Minerals/MineralDefinition.h"
+#include "Progression/GDTHangarState.h"
 #include "ShipPlayerState.generated.h"
 
+class UGDTEquipmentCatalog;
+class UGDTItemDefinition;
+class UGDTShipDefinition;
 class UUpgradeDefinition;
 
 // How often the player chose one upgrade as level-up in this run.
@@ -25,6 +29,8 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnShipExperienceChanged, int32, 
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnShipLevelUp, int32, NewLevel);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnShipUpgradesChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnShipMineralsChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnShipLoadoutChanged);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnShipDeathsChanged, int32, Deaths);
 
 /**
  * Parent class of BP_PlayerStateSpaceShip. Owns what the player has earned in the current run:
@@ -110,6 +116,26 @@ public:
 	UFUNCTION(BlueprintPure, Category = "PlayerState|Minerals")
 	int32 GetDeliveredMineralValue() const;
 
+	// Server: takes everything carried off the ship (it drops as a wreck). Returns what was carried.
+	TArray<FMineralCount> TakeCarriedMinerals();
+
+	// Server: adds minerals to the carried cargo (a collected wreck).
+	void AddCarriedMinerals(const TArray<FMineralCount>& Minerals);
+
+	// Merges From into Into by mineral.
+	static void AddMineralCounts(TArray<FMineralCount>& Into, const TArray<FMineralCount>& From);
+
+	// Deaths of this run (each lowers the payout).
+
+	// Server.
+	void AddDeath();
+
+	UFUNCTION(BlueprintPure, Category = "PlayerState")
+	int32 GetDeaths() const { return Deaths; }
+
+	UPROPERTY(BlueprintAssignable, Category = "PlayerState")
+	FOnShipDeathsChanged OnDeathsChanged;
+
 	// Events
 
 	UPROPERTY(BlueprintAssignable, Category = "PlayerState")
@@ -128,7 +154,30 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "PlayerState")
 	FOnShipMineralsChanged OnMineralsChanged;
 
+	// Ship and loadout of this run. Sent by the owning client's AShipPlayerController from its hangar;
+	// until then the starter loadout. Kept here so it survives the pawn.
+
+	// Server: an invalid loadout is replaced by the starter loadout.
+	void SetLoadout(const FGDTShipLoadout& NewLoadout);
+
+	const FGDTShipLoadout& GetLoadout() const { return Loadout; }
+
+	// Definition of the loadout's ship, or null.
+	const UGDTShipDefinition* GetShipDefinition() const;
+
+	// The definitions of all mounted items (empty slots and unknown ids skipped).
+	void GetMountedItems(TArray<const UGDTItemDefinition*>& OutItems) const;
+
+	// The loadout if it is valid for the catalog, else the starter loadout of a new game.
+	static FGDTShipLoadout SanitizeLoadout(const FGDTShipLoadout& Loadout, const UGDTEquipmentCatalog& Catalog);
+
+	// Ship or mounted items changed (on every machine).
+	UPROPERTY(BlueprintAssignable, Category = "PlayerState")
+	FOnShipLoadoutChanged OnLoadoutChanged;
+
 protected:
+	virtual void BeginPlay() override;
+
 	virtual void OnRep_Score() override;
 
 	UPROPERTY(EditDefaultsOnly, Category = "PlayerState", meta = (ClampMin = "1"))
@@ -160,4 +209,16 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Minerals)
 	TArray<FMineralCount> DeliveredMinerals;
+
+	UFUNCTION()
+	void OnRep_Deaths();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Deaths)
+	int32 Deaths = 0;
+
+	UFUNCTION()
+	void OnRep_Loadout();
+
+	UPROPERTY(ReplicatedUsing = OnRep_Loadout)
+	FGDTShipLoadout Loadout;
 };

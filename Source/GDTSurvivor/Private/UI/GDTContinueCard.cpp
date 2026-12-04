@@ -2,6 +2,7 @@
 
 #include "Components/TextBlock.h"
 #include "Engine/GameInstance.h"
+#include "Equipment/GDTShipDefinition.h"
 #include "Progression/MetaProgressionSubsystem.h"
 #include "Progression/RunStateSubsystem.h"
 
@@ -64,7 +65,9 @@ void UGDTContinueCard::Refresh()
 	if (UpgradeCountText && MetaProgression)
 	{
 		FFormatNamedArguments Args;
-		Args.Add(TEXT("Count"), FText::AsNumber(MetaProgression->GetBoughtUpgradeLevels()));
+		const UGDTShipDefinition* Ship = MetaProgression->GetActiveShip();
+		Args.Add(TEXT("Ship"), Ship ? Ship->DisplayName : FText::GetEmpty());
+		Args.Add(TEXT("Count"), FText::AsNumber(MetaProgression->GetTotalOwnedItems()));
 		UpgradeCountText->SetText(FText::Format(UpgradeCountFormat, Args));
 	}
 }

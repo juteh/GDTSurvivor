@@ -14,7 +14,10 @@ class UWidget;
 struct FInputActionValue;
 struct FHitResult;
 
-DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnWeaponChanged, const FString&, WeaponName);
+class UGDTWeaponMountComponent;
+enum class EShipStat : uint8;
+
+DECLARE_DYNAMIC_MULTICAST_DELEGATE(FOnShipWeaponsChanged);
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_ThreeParams(FOnBoostEnergyChanged, float, Current, float, Max, bool, bExhausted);
 
 UCLASS()
@@ -76,8 +79,27 @@ public:
 	UPROPERTY(EditDefaultsOnly, Category = "Utilities")
 	FLinearColor AsteroidArrowColor = FLinearColor::Red;
 
+	// Gap between the hull front and where weapons without a ship socket fire from (must clear the projectile's
+	// own collision, or it overlaps the ship and hits it).
+	UPROPERTY(EditDefaultsOnly, Category = "Weapons", meta = (ClampMin = "0"))
+	float MuzzleDistanceFromHull = 40.f;
+
 	UPROPERTY(EditDefaultsOnly, Category = "Utilities")
 	FLinearColor DropzoneArrowColor = FLinearColor(0.1f, 0.4f, 1.0f);
+
+	UPROPERTY(EditDefaultsOnly, Category = "Utilities")
+	FLinearColor WreckArrowColor = FLinearColor(1.f, 0.46f, 0.06f);
+
+	// Points the HUD arrow at the nearest cargo wreck (no distance limit); hidden while there is none.
+	UFUNCTION(BlueprintCallable, Category = "Utilities")
+	void UpdateWreckArrow(UWidget* WreckArrow) const;
+
+	// Server: the ship ignores damage for Seconds and blinks meanwhile (on every machine). Used after a respawn.
+	void StartSpawnProtection(float Seconds);
+
+	// Seconds between two visibility toggles while the ship is protected.
+	UPROPERTY(EditDefaultsOnly, Category = "Combat", meta = (ClampMin = "0.02", Units = "s"))
+	float BlinkInterval = 0.1f;
 	
 	UFUNCTION(BlueprintCallable, Category = "Utilities")
 	AActor* FindClosestTarget(const FName Tag ="enemy");
@@ -85,16 +107,15 @@ public:
 	UFUNCTION(BlueprintImplementableEvent , Category = "Combat")
 	void SetClosestActorForHomingMissile(AActor* HomingMissileActor);
 
-	UPROPERTY(BlueprintReadWrite, Category="Combat")
-	int CurrentWeapon = 0;
-
-	// Called by the weapon switch (Blueprint) after CurrentWeapon changed: plays WeaponSwitchSound
-	// and broadcasts OnWeaponChanged, e.g. for the HUD's weapon icon.
-	UFUNCTION(BlueprintCallable, Category = "Combat")
-	void NotifyWeaponChanged(const FString& WeaponName);
-
+	// The mounted weapons were rebuilt from the loadout (on every machine), e.g. for the HUD's weapon row.
 	UPROPERTY(BlueprintAssignable, Category = "Combat")
-	FOnWeaponChanged OnWeaponChanged;
+	FOnShipWeaponsChanged OnWeaponsChanged;
+
+	// One mount per weapon in the loadout, in slot order.
+	void GetWeaponMounts(TArray<UGDTWeaponMountComponent*>& OutMounts) const;
+
+	// Just in front of the hull along the nose: where weapons without a ship socket fire from.
+	FVector GetNoseLocation() const;
 
 	// Boost energy changed (on every machine). Exhausted = empty, usable again once full.
 	UPROPERTY(BlueprintAssignable, Category = "Movement|Boost")
@@ -108,9 +129,6 @@ public:
 
 	UFUNCTION(BlueprintPure, Category = "Movement|Boost")
 	bool IsBoostExhausted() const { return bBoostExhausted; }
-
-	UPROPERTY(EditDefaultsOnly, Category = "Audio")
-	USoundBase* WeaponSwitchSound;
 
 	UPROPERTY(EditAnywhere, BlueprintReadOnly, Category = "Input")
 	class UInputMappingContext* InputMappingContext;
@@ -133,11 +151,20 @@ public:
 protected:
 	virtual void BeginPlay() override;
 
-	// Keeps ShipStats' level-up modifiers in sync with the upgrades chosen in the player state.
+	// Follows the player state's loadout (ship, weapons, equipment) and chosen level-ups.
 	virtual void OnPlayerStateChanged(APlayerState* NewPlayerState, APlayerState* OldPlayerState) override;
 
+	// Level-up modifiers of ShipStats and the weapon effects of every mount.
 	UFUNCTION()
 	void HandleUpgradesChanged();
+
+	// Every machine: ship mesh and weapon mounts. Server: base values and equipment modifiers.
+	UFUNCTION()
+	void ApplyLoadout();
+
+	// Server: copies the engine stats into the movement values.
+	UFUNCTION()
+	void HandleStatChanged(EShipStat Stat, float NewValue);
 
 	void BeginThrusterFX();
 	
@@ -202,11 +229,9 @@ public:
 	virtual void Tick(float DeltaTime) override;
 	virtual void SetupPlayerInputComponent(class UInputComponent* PlayerInputComponent) override;
 
-	UFUNCTION(NetMulticast, Reliable)
-	void FireProjectileSound();
-	
-	UFUNCTION(Server, reliable)
-	void FireProjectile();
+	// Plays a weapon's fire sound on every machine (called by the weapon mounts on the server).
+	UFUNCTION(NetMulticast, Unreliable)
+	void MulticastPlayWeaponSound(USoundBase* Sound, FVector_NetQuantize Location);
 
 private:
 	void HandleMoveInput(const FInputActionValue& Value);
@@ -223,8 +248,11 @@ private:
 	// Server: turns the ship towards MoveDirection and gives thrust along its nose.
 	void TickMovement(float DeltaTime);
 
-	// Server: fires the current weapon automatically.
+	// Server: every mounted weapon fires automatically.
 	void TickAutoFire(float DeltaTime);
+
+	UPROPERTY(Transient)
+	TArray<TObjectPtr<UGDTWeaponMountComponent>> WeaponMounts;
 
 	// Server: drains boost energy while boosting, refills it otherwise.
 	void TickBoost(float DeltaTime);
@@ -247,7 +275,6 @@ private:
 	// Replicated so every machine draws the bigger thruster flames.
 	UPROPERTY(Replicated)
 	bool bBoosting = false;
-	float FireCooldown = 0.f;
 
 
 private:
@@ -270,11 +297,12 @@ private:
 	// Movement: the ship only thrusts along its nose; it first turns towards the pressed direction.
 
 	// Acceleration along the nose at full input (cm/s²). Top speed = ThrustSpeed / linear damping of the box.
-	UPROPERTY(EditAnywhere, Category = "Movement")
+	// Copied from ShipStats (Thrust: ship definition + engine); replicated for the thruster effects.
+	UPROPERTY(Replicated, VisibleInstanceOnly, Category = "Movement")
 	float ThrustSpeed = 1700.0f;
 
-	// Fastest turn rate (degrees per second).
-	UPROPERTY(EditAnywhere, Category = "Movement", meta = (ClampMin = "1"))
+	// Fastest turn rate (degrees per second). Copied from ShipStats (MaxTurnSpeed).
+	UPROPERTY(Replicated, VisibleInstanceOnly, Category = "Movement")
 	float MaxTurnSpeed = 300.0f;
 
 	// How fast the turn rate builds up and slows down (degrees per second²). Lower = heavier ship.
@@ -293,7 +321,8 @@ private:
 	UPROPERTY(EditAnywhere, Category = "Movement|Boost", meta = (ClampMin = "1"))
 	float BoostFXScale = 2.5f;
 
-	UPROPERTY(EditAnywhere, Category = "Movement|Boost", meta = (ClampMin = "1"))
+	// Copied from ShipStats (MaxBoostEnergy).
+	UPROPERTY(ReplicatedUsing = OnRep_BoostEnergy, VisibleInstanceOnly, Category = "Movement|Boost")
 	float MaxBoostEnergy = 100.f;
 
 	// Energy used per second of boosting.
@@ -314,31 +343,8 @@ private:
 	UAudioComponent* ThrusterAudioComponent;
 	bool ThrusterSoundPlaying = false;
 
-	// to use this we have to set in BP_PlayerSpaceShipPawn under ClassDefaults of ProjectileActorClass the Blueprint BP_Projectile
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	TSubclassOf<AActor> ProjectileActorClass;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	TSubclassOf<AActor> HomingMissileActorClass;
-	
-	// combat
-	
-	// spawn point for projectile
-	UPROPERTY(VisibleAnywhere, BlueprintReadOnly, Category = "Components", meta = (AllowPrivateAccess = "true"))
-	class USceneComponent* ProjectileSpawnPoint;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Audio")
-	USoundBase* LaserShotSound;
-
 	UPROPERTY(EditDefaultsOnly, Category = "Audio")
 	USoundBase* ThrusterSound;
-
-	// The ship fires automatically. Base seconds between shots; multiplied by the FireIntervalMultiplier stat of ShipStats.
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	float FireRateStandardProjectile = 0.2f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Combat")
-	float FireRateHomingMissile = 0.7f;
 
 	// utilities
 
@@ -370,4 +376,15 @@ private:
 
 	// Avoids searching all actors every frame while no dropzone exists.
 	double NextDropzoneSearchTime = 0.0;
+
+private:
+	UFUNCTION()
+	void HandleInvulnerabilityChanged(bool bInvulnerable);
+
+	void EndSpawnProtection();
+	void ToggleBlink();
+
+	FTimerHandle SpawnProtectionTimer;
+	FTimerHandle BlinkTimer;
+	bool bBlinkVisible = true;
 };

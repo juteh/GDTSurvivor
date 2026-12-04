@@ -1,15 +1,28 @@
 #include "Ship/ShipStatsComponent.h"
 
-#include "Engine/GameInstance.h"
 #include "Engine/World.h"
-#include "Progression/MetaProgressionSubsystem.h"
 #include "Net/UnrealNetwork.h"
 #include "TimerManager.h"
-#include "Upgrades/UpgradeCatalog.h"
-#include "Upgrades/UpgradeDefinition.h"
 
 const FName UShipStatsComponent::LevelUpSource = TEXT("LevelUp");
-const FName UShipStatsComponent::PermanentSource = TEXT("Permanent");
+const FName UShipStatsComponent::EquipmentSource = TEXT("Equipment");
+
+void UShipStatsComponent::SetBaseValues(const FGDTShipBaseValues& Values)
+{
+	ShipBaseValues = Values;
+	for (int32 Index = 0; Index < static_cast<int32>(EShipStat::Count); ++Index)
+	{
+		RecalculateStat(static_cast<EShipStat>(Index));
+	}
+	// A new ship starts full. Later calls (a loadout arriving late) keep the damage taken so far:
+	// RecalculateStat already added a raised maximum and clamped a lowered one.
+	if (!bBaseValuesApplied)
+	{
+		bBaseValuesApplied = true;
+		SetHealth(MaxHealth);
+		SetShield(MaxShield);
+	}
+}
 
 UShipStatsComponent::UShipStatsComponent()
 {
@@ -40,6 +53,7 @@ void UShipStatsComponent::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& 
 	DOREPLIFETIME(UShipStatsComponent, MaxHealth);
 	DOREPLIFETIME(UShipStatsComponent, Shield);
 	DOREPLIFETIME(UShipStatsComponent, MaxShield);
+	DOREPLIFETIME(UShipStatsComponent, bInvulnerable);
 }
 
 void UShipStatsComponent::BeginPlay()
@@ -50,11 +64,6 @@ void UShipStatsComponent::BeginPlay()
 	for (int32 Index = 0; Index < static_cast<int32>(EShipStat::Count); ++Index)
 	{
 		RecalculateStat(static_cast<EShipStat>(Index));
-	}
-
-	if (GetOwner()->HasAuthority())
-	{
-		ApplyPermanentUpgrades();
 	}
 }
 
@@ -111,7 +120,7 @@ void UShipStatsComponent::SetModifiersForSource(FName Source, const TArray<FShip
 
 bool UShipStatsComponent::ApplyIncomingDamage(float Damage)
 {
-	if (Damage <= 0.f || IsDead())
+	if (Damage <= 0.f || IsDead() || bInvulnerable)
 	{
 		return false;
 	}
@@ -127,7 +136,10 @@ bool UShipStatsComponent::ApplyIncomingDamage(float Damage)
 
 	if (IsDead())
 	{
-		GetWorld()->GetTimerManager().ClearTimer(ShieldRechargeTimer);
+		if (const UWorld* World = GetWorld())
+		{
+			World->GetTimerManager().ClearTimer(ShieldRechargeTimer);
+		}
 		OnDeath.Broadcast(this);
 		return true;
 	}
@@ -148,8 +160,13 @@ float UShipStatsComponent::GetBaseValue(EShipStat Stat) const
 {
 	switch (Stat)
 	{
-	case EShipStat::MaxHealth:              return BaseMaxHealth;
-	case EShipStat::MaxShield:              return BaseMaxShield;
+	case EShipStat::MaxHealth:              return ShipBaseValues.MaxHealth;
+	case EShipStat::MaxShield:              return ShipBaseValues.MaxShield;
+	case EShipStat::CritChance:             return BaseCritChance;
+	case EShipStat::CritDamageMultiplier:   return BaseCritDamageMultiplier;
+	case EShipStat::Thrust:                 return ShipBaseValues.Thrust;
+	case EShipStat::MaxTurnSpeed:           return ShipBaseValues.MaxTurnSpeed;
+	case EShipStat::MaxBoostEnergy:         return ShipBaseValues.MaxBoostEnergy;
 	case EShipStat::ShieldRegenDelay:       return BaseShieldRegenDelay;
 	case EShipStat::ShieldRegenInterval:    return BaseShieldRegenInterval;
 	case EShipStat::FireIntervalMultiplier: return 1.f;
@@ -159,6 +176,11 @@ float UShipStatsComponent::GetBaseValue(EShipStat Stat) const
 	}
 }
 
+float UShipStatsComponent::GetCurrentForNewMaximum(float Current, float OldMaximum, float NewMaximum)
+{
+	return FMath::Clamp(Current + FMath::Max(0.f, NewMaximum - OldMaximum), 0.f, NewMaximum);
+}
+
 float UShipStatsComponent::GetMinValue(EShipStat Stat)
 {
 	switch (Stat)
@@ -166,6 +188,10 @@ float UShipStatsComponent::GetMinValue(EShipStat Stat)
 	case EShipStat::MaxHealth:              return 1.f;
 	case EShipStat::ShieldRegenInterval:    return 0.05f;
 	case EShipStat::FireIntervalMultiplier: return 0.05f;
+	case EShipStat::CritDamageMultiplier:   return 1.f;
+	case EShipStat::Thrust:                 return 1.f;
+	case EShipStat::MaxTurnSpeed:           return 1.f;
+	case EShipStat::MaxBoostEnergy:         return 1.f;
 	default:                                return 0.f;
 	}
 }
@@ -189,16 +215,14 @@ void UShipStatsComponent::RecalculateStat(EShipStat Stat)
 	// A higher maximum also fills the resource by the same amount (like picking up a bigger tank).
 	if (Stat == EShipStat::MaxHealth)
 	{
-		const float Delta = NewValue - MaxHealth;
+		Health = GetCurrentForNewMaximum(Health, MaxHealth, NewValue);
 		MaxHealth = NewValue;
-		Health = FMath::Clamp(Health + FMath::Max(0.f, Delta), 0.f, MaxHealth);
 		OnHealthChanged.Broadcast(Health, MaxHealth);
 	}
 	else if (Stat == EShipStat::MaxShield)
 	{
-		const float Delta = NewValue - MaxShield;
+		Shield = GetCurrentForNewMaximum(Shield, MaxShield, NewValue);
 		MaxShield = NewValue;
-		Shield = FMath::Clamp(Shield + FMath::Max(0.f, Delta), 0.f, MaxShield);
 		OnShieldChanged.Broadcast(Shield, MaxShield);
 	}
 
@@ -211,27 +235,6 @@ void UShipStatsComponent::RecalculateStats(const TSet<EShipStat>& Stats)
 	{
 		RecalculateStat(Stat);
 	}
-}
-
-void UShipStatsComponent::ApplyPermanentUpgrades()
-{
-	const UGameInstance* GameInstance = GetWorld()->GetGameInstance();
-	const UMetaProgressionSubsystem* MetaProgression = GameInstance ? GameInstance->GetSubsystem<UMetaProgressionSubsystem>() : nullptr;
-	const UUpgradeCatalog* Catalog = UUpgradeCatalog::Get();
-	if (!MetaProgression || !Catalog)
-	{
-		return;
-	}
-
-	TArray<FShipStatModifier> PermanentModifiers;
-	for (const UUpgradeDefinition* Upgrade : Catalog->Upgrades)
-	{
-		if (Upgrade)
-		{
-			Upgrade->AppendModifiers(MetaProgression->GetUpgradeLevel(Upgrade), PermanentSource, PermanentModifiers);
-		}
-	}
-	SetModifiersForSource(PermanentSource, PermanentModifiers);
 }
 
 void UShipStatsComponent::SetHealth(float NewHealth)
@@ -256,7 +259,7 @@ void UShipStatsComponent::SetShield(float NewShield)
 
 void UShipStatsComponent::StartShieldRecharge()
 {
-	if (Shield >= MaxShield)
+	if (Shield >= MaxShield || !GetWorld())
 	{
 		return;
 	}
@@ -282,4 +285,18 @@ void UShipStatsComponent::OnRep_Health()
 void UShipStatsComponent::OnRep_Shield()
 {
 	OnShieldChanged.Broadcast(Shield, MaxShield);
+}
+
+void UShipStatsComponent::SetInvulnerable(bool bInInvulnerable)
+{
+	if (bInvulnerable != bInInvulnerable)
+	{
+		bInvulnerable = bInInvulnerable;
+		OnInvulnerabilityChanged.Broadcast(bInvulnerable);
+	}
+}
+
+void UShipStatsComponent::OnRep_Invulnerable()
+{
+	OnInvulnerabilityChanged.Broadcast(bInvulnerable);
 }

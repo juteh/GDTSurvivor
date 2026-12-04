@@ -1,12 +1,14 @@
 # Adding an Upgrade
 
-How to add a new upgrade that players can pick on level-up and/or buy permanently in the
-spaceship menu. Background: [Architecture.md, section 5](../Architecture.md#5-upgrades-and-stats-target-model).
+How to add a new upgrade that players can pick on level-up. Background:
+[Architecture.md, section 5](../Architecture.md#5-upgrades-and-stats-target-model). Permanent progress is
+bought as equipment in the hangar, not as upgrades: see [AddingEquipment.md](AddingEquipment.md).
 
-There are two cases:
+There are three cases:
 
-- **A – the upgrade changes an existing stat** (health, shield, fire rate, …): assets only, no code.
-- **B – the upgrade needs a new kind of value** (e.g. move speed): small C++ change first, then case A.
+- **A – the upgrade changes an existing ship stat** (health, shield, fire rate, crit …): assets only, no code.
+- **B – the upgrade improves one kind of weapon** (more lasers, wider scatter …): assets only, no code.
+- **C – the upgrade needs a new kind of value** (e.g. move speed): small C++ change first, then case A.
 
 ---
 
@@ -24,16 +26,13 @@ Tip: duplicating an existing `DA_Upgrade_*` (Ctrl+D) is faster, but **always cha
 
 | Field | What to enter |
 |---|---|
-| **Upgrade Id** | Unique, stable name, e.g. `CritDamage`. Saved in the player's save game. **Never change it** once the upgrade has been released, or bought levels are lost. |
-| **Display Name** | Short text on buttons, shop rows and in the HUD list, e.g. `Damage +1`. |
-| **Description** | Tooltip on the level-up button, e.g. `Increases the damage per shot by 1.` (English). |
-| **Icon** | Optional. Not shown anywhere yet. |
+| **Upgrade Id** | Unique, stable name, e.g. `CritDamage`. **Never change it** once released. |
+| **Display Name** | Short text on the level-up card and in the HUD list, e.g. `Overcharge`. |
+| **Description** | Info line on the level-up card, e.g. `Critical hits deal 25 % more damage.` (English). |
+| **Icon** | Shown on the level-up card. |
 | **Effects** | One entry per stat the upgrade changes, applied **once per stack** (see below). |
-| **Offer As Level Up** | Can be rolled as a level-up choice. |
 | **Max Level Up Stacks** | How often it can be picked per run. Maxed upgrades are no longer offered. |
-| **Sell As Permanent** | Appears in the permanent upgrade shop. |
-| **Max Permanent Level** | How often it can be bought in the shop. |
-| **Permanent Cost** | Price of every permanent level. |
+| **Required Item Family** | Leave at `None` for a stat upgrade (case B uses it). |
 
 #### How effects are calculated
 
@@ -43,7 +42,7 @@ Each stat is calculated as
 value = (base + sum of all Additive) * product of all Multiplier
 ```
 
-over all stacks of all sources (level-ups and permanent upgrades together), then clamped to a minimum.
+over all stacks of all sources (level-ups and mounted equipment together), then clamped to a minimum.
 
 - **Additive** for flat bonuses: `MaxHealth` with Additive `5` → +5 health per stack.
 - **Multiplier** for percentages. Multipliers **compound**: Multiplier `0.9` on
@@ -52,66 +51,78 @@ over all stacks of all sources (level-ups and permanent upgrades together), then
 
 | Stat | Base | Meaning | Typical effect |
 |---|---|---|---|
-| `MaxHealth` | 100 | Maximum health (min. 1) | Additive +5 |
-| `MaxShield` | 100 | Maximum shield | Additive +5 |
+| `MaxHealth` | from the ship | Maximum health (min. 1) | Additive +5 |
+| `MaxShield` | from the ship | Maximum shield | Additive +5 |
 | `ShieldRegenDelay` | 3 s | Pause after a hit before the shield recharges | Multiplier 0.9 |
 | `ShieldRegenInterval` | 0.1 s | Seconds per recharged shield point (min. 0.05) — lower is faster | Multiplier 0.9 |
 | `FireIntervalMultiplier` | 1 | Multiplier on every weapon's time between shots (min. 0.05) — lower is faster | Multiplier 0.9 |
 | `DamageBonus` | 0 | Flat damage added to every player projectile | Additive +1 |
 | `PickupRangeMultiplier` | 1 | Multiplier on the pickup radius of XP shards and minerals | Multiplier 1.1 |
+| `CritChance` | 0.05 | Chance (0..1) that a projectile is critical | Additive +0.05 |
+| `CritDamageMultiplier` | 1.5 | Damage factor of a critical hit (min. 1) | Additive +0.25 |
+| `Thrust` | from the ship | Acceleration along the nose | Multiplier 1.1 |
+| `MaxTurnSpeed` | from the ship | Fastest turn rate (°/s) | Multiplier 1.1 |
+| `MaxBoostEnergy` | from the ship | Boost tank size | Additive +20 |
 
-Base values for health, shield and shield regeneration can be changed on the `ShipStats` component of
-`BP_PlayerSpaceShipPawn` (section *Stats | Base*). Raising a maximum also fills the current value by the same amount.
+"From the ship" values come from the ship definition's *Base Values* (see [AddingAShip.md](AddingAShip.md)).
+The other bases are on the `ShipStats` component of `BP_PlayerSpaceShipPawn` (section *Stats | Base*).
 
 ### 3. Add it to the catalog
 
 Open `Content/GDTSurvivor/Core/Upgrades/DA_UpgradeCatalog` and add the new asset to **Upgrades**.
-The order of this list is the order of the rows in the permanent shop.
-
-Without this step the upgrade exists but is never offered or sold.
+Without this step the upgrade exists but is never offered.
 
 ### 4. Validate
 
 Right-click `DA_UpgradeCatalog` → **Asset Actions → Validate Assets**. It reports empty entries and
 missing or duplicate `UpgradeId`s.
 
-### 5. Check the shop rows
+### 5. Test
 
-`WBP_UpgradeSelection` has **six fixed rows**. Upgrades with *Sell As Permanent* fill them in catalog
-order; a seventh one is **not shown**. To add a row:
-
-1. In the `WBP_UpgradeSelection` designer, duplicate the last row and name the new widgets
-   `WBP_ButtonBase_Buy_7` and `CommonTextBlock_Upgrade_7` (exact names).
-2. In `Source/GDTSurvivor/Public/UI/UpgradeSelectionWidget.h` add both as `BindWidget` properties, like rows 1–6.
-3. In `Private/UI/UpgradeSelectionWidget.cpp` (`NativeOnInitialized`) add `{WBP_ButtonBase_Buy_7, CommonTextBlock_Upgrade_7}` to `Rows`.
-4. Build (Live Coding is enough).
-
-### 6. Test
-
-- **Level-up:** play until the level-up selection appears (it offers 3 random upgrades that are not maxed).
-  Hover the button to see the description, pick it, and check the HUD upgrade list and the effect.
-- **Permanent:** buy it in the spaceship menu, start a level, check the effect. Use *Reset Upgrades* to refund.
+Play until the level-up selection appears (it offers up to 3 random upgrades that are not maxed and fit the
+mounted equipment). Pick it and check the HUD upgrade list and the effect.
 
 ---
 
-## B – Upgrade for a new kind of value (C++)
+## B – Upgrade for one kind of weapon (no code)
+
+Same as case A, plus:
+
+| Field | What to enter |
+|---|---|
+| **Required Item Family** | The `ItemFamily` of the weapons it improves, e.g. `Laser`, `Scatter`, `Broadside`, `Missile`. The upgrade is **only offered while such a weapon is mounted**. |
+| **Weapon Effects** | One entry per weapon value, applied once per stack to every mounted weapon of that family. |
+
+| Weapon stat | Meaning | Example |
+|---|---|---|
+| `ProjectileCount` | Shots per salvo (per side for a broadside; 1..16) | Additive +1 |
+| `SpreadAngle` | Total fan angle in degrees | Additive +10 |
+| `Damage` | Damage per shot | Multiplier 1.2 |
+| `FireInterval` | Seconds between salvos (min. 0.05) | Multiplier 0.9 |
+
+Give a projectile upgrade some `SpreadAngle` too, otherwise the extra shots fly exactly on top of each other.
+**Effects** (ship stats) still work on a weapon upgrade, but they then only count while the weapon is mounted.
+
+---
+
+## C – Upgrade for a new kind of value (C++)
 
 Example: a `MoveSpeedMultiplier` stat.
 
 1. **Add the stat** in `Source/GDTSurvivor/Public/Ship/ShipStatsComponent.h`, enum `EShipStat`, **before `Count`**,
    with a one-line comment that says what it means and whether lower or higher is better.
 2. **Give it a base value** in `UShipStatsComponent::GetBaseValue` (`ShipStatsComponent.cpp`).
-   If designers should tune it, add a `Base…` property in the *Stats | Base* section of the header, like `BaseMaxShield`.
+   If it differs per ship, add it to `FGDTShipBaseValues` (`Equipment/GDTEquipmentTypes.h`) instead.
 3. **Optional minimum** in `UShipStatsComponent::GetMinValue`, if stacked multipliers could make it zero or negative.
 4. **Use it** where the value matters: `ShipStats->GetStat(EShipStat::MoveSpeedMultiplier)`.
    If something must react when it changes (e.g. a widget), listen to `UShipStatsComponent::OnStatChanged`
    instead of polling.
-5. **Full build** (enum changes need Rider + editor restart, Live Coding is not enough).
+5. **Full build** (enum changes need a full build + editor restart, Live Coding is not enough).
 6. Continue with **case A** and pick the new stat in the asset's *Effects*.
 7. Add the stat to the table in this guide.
 
 Do **not** add upgrade-specific code anywhere else (no `if (Upgrade == …)` branches). Everything an upgrade
-does must be expressible as effects on stats; see [Architecture.md, rule 9](../Architecture.md#3-communication-rules).
+does must be expressible as effects on stats or weapons; see [Architecture.md, rule 9](../Architecture.md#3-communication-rules).
 
 ---
 
@@ -123,7 +134,6 @@ does must be expressible as effects on stats; see [Architecture.md, rule 9](../A
 | Which catalog is used | Project Settings → Game → GDTSurvivor → *Upgrade Catalog* (`Config/DefaultGame.ini`) |
 | Asset class | `UUpgradeDefinition` (`Source/GDTSurvivor/Public/Upgrades/UpgradeDefinition.h`) |
 | Stats and their calculation | `UShipStatsComponent` (`ShipStatsComponent.h/.cpp`) |
-| Chosen level-ups in a run | `AShipPlayerState` (`GetUpgradeStacks`, `GetLevelUpOptions`) |
-| Bought permanent levels | `UMetaProgressionSubsystem`, save slot `metaprogression` (`Saved/SaveGames/metaprogression.sav`) |
+| Weapon values and patterns | `UGDTWeaponDefinition::GetValues`, `GetShotYaws` |
+| Chosen level-ups in a run, offered options | `AShipPlayerState` (`GetUpgradeStacks`, `GetLevelUpOptions`) |
 | Level-up selection | `ULevelUpSelectionWidget` → `WBP_LevelUpSelection` |
-| Permanent shop | `UUpgradeSelectionWidget` → `WBP_UpgradeSelection` |

@@ -11,6 +11,8 @@
 #include "UI/SegmentedBar.h"
 #include "Upgrades/UpgradeDefinition.h"
 #include "UI/UpgradeEntryWidget.h"
+#include "UI/GDTWeaponIconWidget.h"
+#include "Ship/GDTWeaponMountComponent.h"
 
 #define LOCTEXT_NAMESPACE "PlayerHUD"
 
@@ -32,8 +34,8 @@ void UPlayerHUDWidget::NativeDestruct()
 
 	if (APlayerSpaceShipPawn* Ship = BoundShip.Get())
 	{
-		Ship->OnWeaponChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleWeaponChanged);
 		Ship->OnBoostEnergyChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleBoostEnergyChanged);
+		Ship->OnWeaponsChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleWeaponsChanged);
 	}
 
 	if (APlayerController* PlayerController = GetOwningPlayer())
@@ -50,16 +52,17 @@ void UPlayerHUDWidget::HandlePawnChanged(APawn* NewPawn)
 
 	if (APlayerSpaceShipPawn* OldShip = BoundShip.Get())
 	{
-		OldShip->OnWeaponChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleWeaponChanged);
 		OldShip->OnBoostEnergyChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleBoostEnergyChanged);
+		OldShip->OnWeaponsChanged.RemoveDynamic(this, &UPlayerHUDWidget::HandleWeaponsChanged);
 	}
 	BoundShip = Cast<APlayerSpaceShipPawn>(NewPawn);
 	if (APlayerSpaceShipPawn* Ship = BoundShip.Get())
 	{
-		Ship->OnWeaponChanged.AddUniqueDynamic(this, &UPlayerHUDWidget::HandleWeaponChanged);
 		Ship->OnBoostEnergyChanged.AddUniqueDynamic(this, &UPlayerHUDWidget::HandleBoostEnergyChanged);
+		Ship->OnWeaponsChanged.AddUniqueDynamic(this, &UPlayerHUDWidget::HandleWeaponsChanged);
 		HandleBoostEnergyChanged(Ship->GetBoostEnergy(), Ship->GetMaxBoostEnergy(), Ship->IsBoostExhausted());
 	}
+	HandleWeaponsChanged();
 
 	// The player state usually exists before the HUD; this also catches the case where it arrives later.
 	if (!BoundPlayerState.IsValid())
@@ -68,9 +71,27 @@ void UPlayerHUDWidget::HandlePawnChanged(APawn* NewPawn)
 	}
 }
 
-void UPlayerHUDWidget::HandleWeaponChanged(const FString& WeaponName)
+void UPlayerHUDWidget::HandleWeaponsChanged()
 {
-	OnSelectedWeaponChanged(WeaponName);
+	if (!WeaponRow)
+	{
+		return;
+	}
+	WeaponRow->ClearChildren();
+
+	const APlayerSpaceShipPawn* Ship = BoundShip.Get();
+	if (!Ship || !WeaponIconClass)
+	{
+		return;
+	}
+	TArray<UGDTWeaponMountComponent*> Mounts;
+	Ship->GetWeaponMounts(Mounts);
+	for (const UGDTWeaponMountComponent* Mount : Mounts)
+	{
+		UGDTWeaponIconWidget* WeaponIcon = CreateWidget<UGDTWeaponIconWidget>(this, WeaponIconClass);
+		WeaponIcon->SetWeapon(Mount->GetWeapon());
+		WeaponRow->AddChild(WeaponIcon);
+	}
 }
 
 // Ship stats
@@ -197,3 +218,22 @@ void UPlayerHUDWidget::HandleUpgradesChanged()
 }
 
 #undef LOCTEXT_NAMESPACE
+
+void UPlayerHUDWidget::NativeTick(const FGeometry& MyGeometry, float InDeltaTime)
+{
+	Super::NativeTick(MyGeometry, InDeltaTime);
+
+	if (!WreckArrow)
+	{
+		return;
+	}
+	if (const APlayerSpaceShipPawn* Ship = BoundShip.Get())
+	{
+		Ship->UpdateWreckArrow(WreckArrow);
+	}
+	else
+	{
+		// No ship while waiting for the respawn.
+		WreckArrow->SetVisibility(ESlateVisibility::Hidden);
+	}
+}

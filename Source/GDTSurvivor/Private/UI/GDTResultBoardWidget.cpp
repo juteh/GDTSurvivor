@@ -3,6 +3,7 @@
 #include "Components/Image.h"
 #include "Components/PanelWidget.h"
 #include "Components/TextBlock.h"
+#include "Game/ShipPlayerController.h"
 #include "Game/ShipPlayerState.h"
 #include "Minerals/MineralDefinition.h"
 
@@ -57,4 +58,22 @@ void UGDTResultBoardWidget::NativeConstruct()
 	{
 		TotalText->SetText(FText::Format(TotalFormat, PlayerState ? PlayerState->GetDeliveredMineralValue() : 0));
 	}
+
+	const AShipPlayerController* PlayerController = Cast<AShipPlayerController>(GetOwningPlayer());
+	if (DeathsText)
+	{
+		const FText Line = FormatDeathsLine(DeathsFormat, PlayerState ? PlayerState->GetDeaths() : 0,
+			PlayerController ? PlayerController->GetRunMalusPercent() : 0);
+		DeathsText->SetText(Line);
+		DeathsText->SetVisibility(Line.IsEmpty() ? ESlateVisibility::Collapsed : ESlateVisibility::HitTestInvisible);
+	}
+	if (PayoutText)
+	{
+		PayoutText->SetText(FText::Format(PayoutFormat, PlayerController ? PlayerController->GetRunPayout() : 0));
+	}
+}
+
+FText UGDTResultBoardWidget::FormatDeathsLine(const FText& Format, int32 Deaths, int32 MalusPercent)
+{
+	return Deaths > 0 ? FText::Format(Format, Deaths, MalusPercent) : FText::GetEmpty();
 }

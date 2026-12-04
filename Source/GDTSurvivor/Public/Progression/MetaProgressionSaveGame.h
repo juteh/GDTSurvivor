@@ -2,10 +2,11 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/SaveGame.h"
+#include "Progression/GDTHangarState.h"
 #include "MetaProgressionSaveGame.generated.h"
 
 /**
- * Persistent meta progression: the player's money and the permanent upgrades bought with it.
+ * Persistent meta progression: money, owned items and ships, their loadouts and the active ship.
  * Read and written only through UMetaProgressionSubsystem.
  */
 UCLASS()
@@ -14,15 +15,10 @@ class GDTSURVIVOR_API UMetaProgressionSaveGame : public USaveGame
 	GENERATED_BODY()
 
 public:
+	// Saves with another version are discarded (UMetaProgressionSubsystem::CurrentSaveVersion).
 	UPROPERTY(SaveGame)
-	int32 Money = 0;
+	int32 Version = 0;
 
-	// Money spent on permanent upgrades so far, refunded by a reset.
-	// Stored separately so a reset stays correct once upgrade costs vary per level.
 	UPROPERTY(SaveGame)
-	int32 SpentMoney = 0;
-
-	// Bought level per UUpgradeDefinition::UpgradeId. Missing entries mean level 0.
-	UPROPERTY(SaveGame)
-	TMap<FName, int32> UpgradeLevelsById;
+	FGDTHangarState Hangar;
 };

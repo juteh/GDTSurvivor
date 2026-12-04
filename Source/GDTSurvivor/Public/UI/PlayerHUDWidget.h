@@ -8,16 +8,18 @@ class AShipPlayerState;
 class APawn;
 class APlayerSpaceShipPawn;
 class UPanelWidget;
+class UWidget;
 class UProgressBar;
 class UShipStatsComponent;
 class UTextBlock;
+class UGDTWeaponIconWidget;
 class UUpgradeEntryWidget;
 
 /**
  * Parent class of WBP_HUD. Shows the player's values by listening to events, so nobody has to
  * push values into the HUD from outside:
  * - health and shield from the ship's UShipStatsComponent (follows the pawn on possession),
- * - boost energy from the ship (APlayerSpaceShipPawn::OnBoostEnergyChanged),
+ * - boost energy and the mounted weapons from the ship (OnBoostEnergyChanged, OnWeaponsChanged),
  * - score, level, experience and chosen upgrades from AShipPlayerState.
  */
 UCLASS(Abstract)
@@ -28,10 +30,18 @@ class GDTSURVIVOR_API UPlayerHUDWidget : public UCommonActivatableWidget
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeDestruct() override;
+	virtual void NativeTick(const FGeometry& MyGeometry, float InDeltaTime) override;
 
-	// The player switched weapons; the Blueprint swaps the weapon icon.
-	UFUNCTION(BlueprintImplementableEvent, Category = "HUD")
-	void OnSelectedWeaponChanged(const FString& WeaponName);
+	// One icon per mounted weapon in WeaponRow, rebuilt on APlayerSpaceShipPawn::OnWeaponsChanged.
+	UPROPERTY(EditDefaultsOnly, Category = "HUD")
+	TSubclassOf<UGDTWeaponIconWidget> WeaponIconClass;
+
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UPanelWidget> WeaponRow;
+
+	// Compass arrow to the nearest cargo wreck, placed by the ship every frame.
+	UPROPERTY(BlueprintReadOnly, meta = (BindWidgetOptional))
+	TObjectPtr<UWidget> WreckArrow;
 
 	// One line per chosen upgrade in VerticalBox_UpgradeEntries.
 	UPROPERTY(EditDefaultsOnly, Category = "HUD")
@@ -74,7 +84,7 @@ private:
 	void HandlePawnChanged(APawn* NewPawn);
 
 	UFUNCTION()
-	void HandleWeaponChanged(const FString& WeaponName);
+	void HandleWeaponsChanged();
 
 	TWeakObjectPtr<APlayerSpaceShipPawn> BoundShip;
 

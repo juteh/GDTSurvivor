@@ -8,7 +8,7 @@ class UTextBlock;
 
 /**
  * Parent class of WBP_SpaceshipMenu (the hangar): shows the pilot's name of the current run, the credits and the
- * number of bought upgrade levels.
+ * number of owned items (UpgradesText).
  */
 UCLASS(Abstract)
 class GDTSURVIVOR_API UGDTSpaceshipMenuWidget : public UGDTMenuWidget

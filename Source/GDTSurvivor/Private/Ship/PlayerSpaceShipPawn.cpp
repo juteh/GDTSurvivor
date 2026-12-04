@@ -28,6 +28,13 @@
 #include "Game/ShipPlayerState.h"
 #include "Ship/ShipStatsComponent.h"
 #include "Upgrades/UpgradeDefinition.h"
+#include "Equipment/GDTEquipmentCatalog.h"
+#include "Equipment/GDTItemDefinition.h"
+#include "Equipment/GDTShipDefinition.h"
+#include "Equipment/GDTWeaponDefinition.h"
+#include "Ship/GDTWeaponMountComponent.h"
+#include "World/GDTCargoWreck.h"
+#include "TimerManager.h"
 
 // Sets default values
 APlayerSpaceShipPawn::APlayerSpaceShipPawn()
@@ -59,10 +66,6 @@ APlayerSpaceShipPawn::APlayerSpaceShipPawn()
 	ThrusterAudioComponent->SetupAttachment(RootComponent);
 	ThrusterAudioComponent->bAutoActivate = true;
 	ThrusterAudioComponent->SetIsReplicated(true);
-	
-	// create spawn point for projectile
-	ProjectileSpawnPoint = CreateDefaultSubobject<USceneComponent>(TEXT("ProjectileSpawnPoint"));
-	ProjectileSpawnPoint->SetupAttachment(SpaceshipMesh);
 
 	ShipStats = CreateDefaultSubobject<UShipStatsComponent>(TEXT("ShipStats"));
 }
@@ -81,8 +84,12 @@ UNiagaraComponent* APlayerSpaceShipPawn::CreateThrusterFX(const FVector& Locatio
 		ENCPoolMethod::None
 	);
 
-	NiagaraComponent->InitializeSystem();
-	NiagaraComponent->Activate(true);
+	// Null without rendering (dedicated server, -nullrhi automation).
+	if (NiagaraComponent)
+	{
+		NiagaraComponent->InitializeSystem();
+		NiagaraComponent->Activate(true);
+	}
 	
 	return NiagaraComponent;
 }
@@ -99,11 +106,18 @@ void APlayerSpaceShipPawn::GetLifetimeReplicatedProps(TArray<FLifetimeProperty>&
 	DOREPLIFETIME(APlayerSpaceShipPawn, bBoosting);
 	DOREPLIFETIME(APlayerSpaceShipPawn, BoostEnergy);
 	DOREPLIFETIME(APlayerSpaceShipPawn, bBoostExhausted);
+	DOREPLIFETIME(APlayerSpaceShipPawn, MaxBoostEnergy);
+	DOREPLIFETIME(APlayerSpaceShipPawn, ThrustSpeed);
+	DOREPLIFETIME(APlayerSpaceShipPawn, MaxTurnSpeed);
 }
 
 
 void APlayerSpaceShipPawn::UpdateThrusterParameters(UNiagaraComponent* ThrusterComponent, float ThrusterStrength)
 {
+	if (!ThrusterComponent)
+	{
+		return;
+	}
 	constexpr float HeatHazeScaleFactor = 10.f;
     
 	ThrusterComponent->SetFloatParameter(FName("Emissive_Boost"), ThrusterStrength);
@@ -142,28 +156,149 @@ void APlayerSpaceShipPawn::OnPlayerStateChanged(APlayerState* NewPlayerState, AP
 	if (AShipPlayerState* OldShipPlayerState = Cast<AShipPlayerState>(OldPlayerState))
 	{
 		OldShipPlayerState->OnUpgradesChanged.RemoveDynamic(this, &APlayerSpaceShipPawn::HandleUpgradesChanged);
+		OldShipPlayerState->OnLoadoutChanged.RemoveDynamic(this, &APlayerSpaceShipPawn::ApplyLoadout);
 	}
 	if (AShipPlayerState* NewShipPlayerState = Cast<AShipPlayerState>(NewPlayerState))
 	{
 		NewShipPlayerState->OnUpgradesChanged.AddUniqueDynamic(this, &APlayerSpaceShipPawn::HandleUpgradesChanged);
+		NewShipPlayerState->OnLoadoutChanged.AddUniqueDynamic(this, &APlayerSpaceShipPawn::ApplyLoadout);
 	}
-	HandleUpgradesChanged();
+	ApplyLoadout();
 }
 
 void APlayerSpaceShipPawn::HandleUpgradesChanged()
 {
 	TArray<FShipStatModifier> LevelUpModifiers;
+	// Weapon effects per item family, one entry per stack.
+	TMap<FName, TArray<FGDTWeaponEffect>> WeaponEffectsByFamily;
 	if (const AShipPlayerState* ShipPlayerState = GetPlayerState<AShipPlayerState>())
 	{
 		for (const FUpgradeStack& Stack : ShipPlayerState->GetUpgradeStacks())
 		{
-			if (Stack.Upgrade)
+			if (!Stack.Upgrade)
 			{
-				Stack.Upgrade->AppendModifiers(Stack.Stacks, UShipStatsComponent::LevelUpSource, LevelUpModifiers);
+				continue;
+			}
+			Stack.Upgrade->AppendModifiers(Stack.Stacks, UShipStatsComponent::LevelUpSource, LevelUpModifiers);
+			if (!Stack.Upgrade->RequiredItemFamily.IsNone())
+			{
+				TArray<FGDTWeaponEffect>& FamilyEffects = WeaponEffectsByFamily.FindOrAdd(Stack.Upgrade->RequiredItemFamily);
+				for (int32 Index = 0; Index < Stack.Stacks; ++Index)
+				{
+					FamilyEffects.Append(Stack.Upgrade->WeaponEffects);
+				}
 			}
 		}
 	}
-	ShipStats->SetModifiersForSource(UShipStatsComponent::LevelUpSource, LevelUpModifiers);
+	if (HasAuthority())
+	{
+		ShipStats->SetModifiersForSource(UShipStatsComponent::LevelUpSource, LevelUpModifiers);
+	}
+	for (UGDTWeaponMountComponent* Mount : WeaponMounts)
+	{
+		if (Mount && Mount->GetWeapon())
+		{
+			const TArray<FGDTWeaponEffect>* FamilyEffects = WeaponEffectsByFamily.Find(Mount->GetWeapon()->ItemFamily);
+			Mount->SetWeaponEffects(FamilyEffects ? *FamilyEffects : TArray<FGDTWeaponEffect>());
+		}
+	}
+}
+
+void APlayerSpaceShipPawn::ApplyLoadout()
+{
+	const AShipPlayerState* ShipPlayerState = GetPlayerState<AShipPlayerState>();
+	const UGDTShipDefinition* ShipDefinition = ShipPlayerState ? ShipPlayerState->GetShipDefinition() : nullptr;
+	if (!ShipDefinition)
+	{
+		return;
+	}
+
+	// Scale relative to the Blueprint's mesh, so a loadout applied twice does not grow the ship.
+	const APlayerSpaceShipPawn* Defaults = GetClass()->GetDefaultObject<APlayerSpaceShipPawn>();
+	ShipDefinition->ApplyLook(*SpaceshipMesh, Defaults->SpaceshipMesh->GetRelativeScale3D());
+
+	// Weapon mounts: rebuilt on every machine, so every player sees them.
+	for (UGDTWeaponMountComponent* Mount : WeaponMounts)
+	{
+		if (Mount)
+		{
+			Mount->DestroyComponent();
+		}
+	}
+	WeaponMounts.Reset();
+
+	const UGDTEquipmentCatalog* Catalog = UGDTEquipmentCatalog::Get();
+	const FGDTShipLoadout& Loadout = ShipPlayerState->GetLoadout();
+	for (int32 SlotIndex = 0; Catalog && SlotIndex < Loadout.SlotItems.Num() && SlotIndex < ShipDefinition->Slots.Num(); ++SlotIndex)
+	{
+		const UGDTWeaponDefinition* Weapon = Cast<UGDTWeaponDefinition>(Catalog->FindItem(Loadout.SlotItems[SlotIndex]));
+		if (!Weapon)
+		{
+			continue;
+		}
+		UGDTWeaponMountComponent* Mount = NewObject<UGDTWeaponMountComponent>(this);
+		Mount->SetupAttachment(SpaceshipMesh, ShipDefinition->Slots[SlotIndex].SocketName);
+		Mount->RegisterComponent();
+		Mount->Setup(Weapon);
+		WeaponMounts.Add(Mount);
+	}
+
+	if (HasAuthority())
+	{
+		ShipStats->SetBaseValues(ShipDefinition->BaseValues);
+
+		TArray<const UGDTItemDefinition*> Items;
+		ShipPlayerState->GetMountedItems(Items);
+		TArray<FShipStatModifier> EquipmentModifiers;
+		for (const UGDTItemDefinition* Item : Items)
+		{
+			for (const FUpgradeEffect& Effect : Item->Effects)
+			{
+				FShipStatModifier& Modifier = EquipmentModifiers.AddDefaulted_GetRef();
+				Modifier.Source = UShipStatsComponent::EquipmentSource;
+				Modifier.Stat = Effect.Stat;
+				Modifier.Additive = Effect.Additive;
+				Modifier.Multiplier = Effect.Multiplier;
+			}
+		}
+		ShipStats->SetModifiersForSource(UShipStatsComponent::EquipmentSource, EquipmentModifiers);
+	}
+
+	// Level-ups again, so the new mounts get their weapon effects.
+	HandleUpgradesChanged();
+	OnWeaponsChanged.Broadcast();
+}
+
+void APlayerSpaceShipPawn::HandleStatChanged(EShipStat Stat, float NewValue)
+{
+	switch (Stat)
+	{
+	case EShipStat::Thrust:
+		ThrustSpeed = NewValue;
+		break;
+	case EShipStat::MaxTurnSpeed:
+		MaxTurnSpeed = NewValue;
+		break;
+	case EShipStat::MaxBoostEnergy:
+		BoostEnergy = UShipStatsComponent::GetCurrentForNewMaximum(BoostEnergy, MaxBoostEnergy, NewValue);
+		MaxBoostEnergy = NewValue;
+		OnBoostEnergyChanged.Broadcast(BoostEnergy, MaxBoostEnergy, bBoostExhausted);
+		break;
+	default:
+		break;
+	}
+}
+
+void APlayerSpaceShipPawn::GetWeaponMounts(TArray<UGDTWeaponMountComponent*>& OutMounts) const
+{
+	OutMounts.Reset();
+	for (UGDTWeaponMountComponent* Mount : WeaponMounts)
+	{
+		if (Mount)
+		{
+			OutMounts.Add(Mount);
+		}
+	}
 }
 
 void APlayerSpaceShipPawn::BeginPlay()
@@ -172,8 +307,14 @@ void APlayerSpaceShipPawn::BeginPlay()
 	
 	BeginThrusterFX();
 
+	ShipStats->OnInvulnerabilityChanged.AddUniqueDynamic(this, &APlayerSpaceShipPawn::HandleInvulnerabilityChanged);
+
 	if (HasAuthority())
 	{
+		ShipStats->OnStatChanged.AddUniqueDynamic(this, &APlayerSpaceShipPawn::HandleStatChanged);
+		ThrustSpeed = ShipStats->GetStat(EShipStat::Thrust);
+		MaxTurnSpeed = ShipStats->GetStat(EShipStat::MaxTurnSpeed);
+		MaxBoostEnergy = ShipStats->GetStat(EShipStat::MaxBoostEnergy);
 		BoostEnergy = MaxBoostEnergy;
 		OnBoostEnergyChanged.Broadcast(BoostEnergy, MaxBoostEnergy, bBoostExhausted);
 	}
@@ -191,7 +332,11 @@ void APlayerSpaceShipPawn::BeginPlay()
 			true,
 			1.5
 		);
-		ThrusterAudioComponent->SetIsReplicated(true);
+		// Null without an audio device (-nosound, dedicated server).
+		if (ThrusterAudioComponent)
+		{
+			ThrusterAudioComponent->SetIsReplicated(true);
+		}
 	}
 }
 
@@ -275,7 +420,7 @@ void APlayerSpaceShipPawn::TickThrusterFX(const float DeltaTime)
 		
 	ENetMode NetMode = GetNetMode();
 
-	if((NetMode == NM_DedicatedServer || NetMode == NM_ListenServer) && shouldPlaySound) {
+	if((NetMode == NM_DedicatedServer || NetMode == NM_ListenServer) && shouldPlaySound && ThrusterAudioComponent) {
 		ThrusterAudioComponent->AdjustVolume(2,CurrentThrusterVolume,EAudioFaderCurve::Linear);
 	}
 
@@ -435,66 +580,19 @@ void APlayerSpaceShipPawn::TickMovement(float DeltaTime)
 
 void APlayerSpaceShipPawn::TickAutoFire(float DeltaTime)
 {
-	FireCooldown -= DeltaTime;
-	if (FireCooldown > 0.f)
+	for (UGDTWeaponMountComponent* Mount : WeaponMounts)
 	{
-		return;
-	}
-
-	// The interval is read on every shot, so weapon switches and fire-rate upgrades apply right away.
-	const float BaseInterval = CurrentWeapon == 1 ? FireRateHomingMissile : FireRateStandardProjectile;
-	FireCooldown = BaseInterval * ShipStats->GetStat(EShipStat::FireIntervalMultiplier);
-	FireProjectile();
-}
-
-void APlayerSpaceShipPawn::FireProjectileSound_Implementation()
-{
- UGameplayStatics::PlaySoundAtLocation(this, LaserShotSound, GetActorLocation(), 0.3f);
-}
-
-void APlayerSpaceShipPawn::FireProjectile_Implementation()
-{
-
-
-	// true if ProjectileActorClass is set in BP_PlayerSpaceShipPawn
-	if (ProjectileActorClass && HomingMissileActorClass)
-	{
-		const FVector SpawnLocation = ProjectileSpawnPoint->GetComponentLocation();
-		const FRotator SpawnRotation = ProjectileSpawnPoint->GetComponentRotation();
-
-		FActorSpawnParameters SpawnParameters;
-		SpawnParameters.Owner = this;	
-		// can also be zero but useful to define an originator e.g. for events to see who fired the projectile
-		SpawnParameters.Instigator = GetInstigator();
- 
-		// create BP_Projectile
-		AProjectileBase* SpawnedProjectile;
-		if (CurrentWeapon == 0)
+		if (Mount)
 		{
-			SpawnedProjectile = GetWorld()->SpawnActor<AProjectileBase>(ProjectileActorClass, SpawnLocation, SpawnRotation, SpawnParameters);
-		} else
-		{
-			SpawnedProjectile = GetWorld()->SpawnActor<AProjectileBase>(HomingMissileActorClass, SpawnLocation, SpawnRotation, SpawnParameters);
-			SetClosestActorForHomingMissile(SpawnedProjectile);
+			Mount->TickFire(DeltaTime, *ShipStats);
 		}
-		
-		if (SpawnedProjectile)
-		{
-
-			SpawnedProjectile->OriginPlayerController = GetGameInstance()->GetFirstLocalPlayerController();
-			SpawnedProjectile->OriginType = EProjectileOrigin::PLAYER;
-			SpawnedProjectile->ProjectileDamage += ShipStats->GetStat(EShipStat::DamageBonus);
-			if (LaserShotSound)
-			{
-			   FireProjectileSound();
-			}
-		}
-	} else
-	{
-		// Missing actor class
 	}
 }
 
+void APlayerSpaceShipPawn::MulticastPlayWeaponSound_Implementation(USoundBase* Sound, FVector_NetQuantize Location)
+{
+	UGameplayStatics::PlaySoundAtLocation(this, Sound, Location, 0.3f);
+}
 
 void APlayerSpaceShipPawn::OnShipCollision(UPrimitiveComponent* HitComp, AActor* OtherActor, UPrimitiveComponent* OtherComp, FVector NormalImpulse, const FHitResult& Hit)
 {
@@ -725,11 +823,74 @@ AActor* APlayerSpaceShipPawn::FindClosestTarget(const FName Tag)
 	return FindClosestActor(MaxDistanceForSearchingActors, Tag);
 }
 
-void APlayerSpaceShipPawn::NotifyWeaponChanged(const FString& WeaponName)
+
+void APlayerSpaceShipPawn::UpdateWreckArrow(UWidget* WreckArrow) const
 {
-	if (WeaponSwitchSound)
+	if (!WreckArrow)
 	{
-		UGameplayStatics::PlaySoundAtLocation(this, WeaponSwitchSound, GetActorLocation());
+		return;
 	}
-	OnWeaponChanged.Broadcast(WeaponName);
+	// Few wrecks exist at a time (one per death with cargo), so iterating them is cheap.
+	const AGDTCargoWreck* Nearest = nullptr;
+	double NearestDistSq = TNumericLimits<double>::Max();
+	for (TActorIterator<AGDTCargoWreck> It(GetWorld()); It; ++It)
+	{
+		const double DistSq = FVector::DistSquared(It->GetActorLocation(), GetActorLocation());
+		if (DistSq < NearestDistSq)
+		{
+			NearestDistSq = DistSq;
+			Nearest = *It;
+		}
+	}
+
+	WreckArrow->SetVisibility(Nearest ? ESlateVisibility::HitTestInvisible : ESlateVisibility::Hidden);
+	if (!Nearest)
+	{
+		return;
+	}
+	if (UImage* Image = Cast<UImage>(WreckArrow); Image && !Image->GetColorAndOpacity().Equals(WreckArrowColor))
+	{
+		Image->SetColorAndOpacity(WreckArrowColor);
+	}
+	PlaceRadarArrow(WreckArrow, GetRadarScreenDirection(Nearest->GetActorLocation()));
+}
+
+void APlayerSpaceShipPawn::StartSpawnProtection(float Seconds)
+{
+	if (!HasAuthority() || Seconds <= 0.f)
+	{
+		return;
+	}
+	ShipStats->SetInvulnerable(true);
+	GetWorldTimerManager().SetTimer(SpawnProtectionTimer, this, &APlayerSpaceShipPawn::EndSpawnProtection, Seconds);
+}
+
+void APlayerSpaceShipPawn::EndSpawnProtection()
+{
+	ShipStats->SetInvulnerable(false);
+}
+
+void APlayerSpaceShipPawn::HandleInvulnerabilityChanged(bool bInvulnerable)
+{
+	if (bInvulnerable)
+	{
+		GetWorldTimerManager().SetTimer(BlinkTimer, this, &APlayerSpaceShipPawn::ToggleBlink, BlinkInterval, true);
+		return;
+	}
+	GetWorldTimerManager().ClearTimer(BlinkTimer);
+	bBlinkVisible = false;
+	ToggleBlink();
+}
+
+void APlayerSpaceShipPawn::ToggleBlink()
+{
+	bBlinkVisible = !bBlinkVisible;
+	// The weapon mounts hang on the ship mesh's sockets, so they blink with it.
+	SpaceshipMesh->SetVisibility(bBlinkVisible, true);
+}
+
+FVector APlayerSpaceShipPawn::GetNoseLocation() const
+{
+	const float HullFront = BoxComponent ? BoxComponent->GetScaledBoxExtent().X : 0.f;
+	return GetActorLocation() + GetActorForwardVector() * (HullFront + MuzzleDistanceFromHull);
 }

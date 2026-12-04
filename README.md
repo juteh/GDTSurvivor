@@ -21,6 +21,8 @@ Responsibilities, communication rules and what is stored where: [Docs/Architectu
 
 Guides:
 - [Adding an upgrade](Docs/Guides/AddingAnUpgrade.md)
+- [Adding a ship](Docs/Guides/AddingAShip.md)
+- [Adding equipment](Docs/Guides/AddingEquipment.md)
 - [Adding an objective](Docs/Guides/AddingAnObjective.md)
 - [Adding a tile](Docs/Guides/AddingATile.md)
 - [Minerals and tile asteroids](Docs/Guides/MineralsAndTileAsteroids.md)

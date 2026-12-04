@@ -8,23 +8,8 @@
 #include "EnhancedInputComponent.h"
 #include "EnhancedInputSubsystems.h"
 #include "Game/ShipPlayerState.h"
-
-void AShipPlayerController::ShowResultsForAllPlayers(const UObject* WorldContextObject)
-{
-	const UWorld* World = GEngine->GetWorldFromContextObject(WorldContextObject, EGetWorldErrorMode::LogAndReturnNull);
-	if (!World)
-	{
-		return;
-	}
-
-	for (FConstPlayerControllerIterator It = World->GetPlayerControllerIterator(); It; ++It)
-	{
-		if (AShipPlayerController* PlayerController = Cast<AShipPlayerController>(It->Get()))
-		{
-			PlayerController->ClientShowResults();
-		}
-	}
-}
+#include "Engine/GameInstance.h"
+#include "Progression/MetaProgressionSubsystem.h"
 
 void AShipPlayerController::BeginPlay()
 {
@@ -33,6 +18,11 @@ void AShipPlayerController::BeginPlay()
 	if (!IsLocalController())
 	{
 		return;
+	}
+
+	if (const UMetaProgressionSubsystem* MetaProgression = GetGameInstance()->GetSubsystem<UMetaProgressionSubsystem>())
+	{
+		ServerSetLoadout(MetaProgression->GetActiveLoadout());
 	}
 
 	if (InterfaceMappingContext)
@@ -77,6 +67,14 @@ void AShipPlayerController::SetupInputComponent()
 void AShipPlayerController::HandleTogglePlayerList()
 {
 	OnTogglePlayerList();
+}
+
+void AShipPlayerController::ServerSetLoadout_Implementation(const FGDTShipLoadout& Loadout)
+{
+	if (AShipPlayerState* ShipPlayerState = GetPlayerState<AShipPlayerState>())
+	{
+		ShipPlayerState->SetLoadout(Loadout);
+	}
 }
 
 void AShipPlayerController::OnRep_PlayerState()
@@ -165,8 +163,20 @@ void AShipPlayerController::ClosePauseMenu()
 	SetShowMouseCursor(false);
 }
 
-void AShipPlayerController::ClientShowResults_Implementation()
+void AShipPlayerController::ClientShowResults_Implementation(int32 Payout, int32 MalusPercent)
 {
+	if (!bRunPaidOut)
+	{
+		bRunPaidOut = true;
+		RunPayout = Payout;
+		RunMalusPercent = MalusPercent;
+		// The hangar save is local: the owning client credits its own payout.
+		if (UMetaProgressionSubsystem* MetaProgression = GetGameInstance()->GetSubsystem<UMetaProgressionSubsystem>())
+		{
+			MetaProgression->AddMoney(Payout);
+		}
+	}
+
 	if (!ResultBoardClass)
 	{
 		return;

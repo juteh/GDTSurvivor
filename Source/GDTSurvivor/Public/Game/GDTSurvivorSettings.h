@@ -4,6 +4,7 @@
 #include "Engine/DeveloperSettings.h"
 #include "GDTSurvivorSettings.generated.h"
 
+class UGDTEquipmentCatalog;
 class UMineralCatalog;
 class UUpgradeCatalog;
 class USoundClass;
@@ -19,6 +20,14 @@ class GDTSURVIVOR_API UGDTSurvivorSettings : public UDeveloperSettings
 public:
 	UPROPERTY(Config, EditAnywhere, Category = "Upgrades")
 	TSoftObjectPtr<UUpgradeCatalog> UpgradeCatalog;
+
+	// Ships and items sold in the hangar, plus the starter set of a new game.
+	UPROPERTY(Config, EditAnywhere, Category = "Equipment")
+	TSoftObjectPtr<UGDTEquipmentCatalog> EquipmentCatalog;
+
+	// Share of the price paid back when a ship or item is sold in the hangar.
+	UPROPERTY(Config, EditAnywhere, Category = "Equipment", meta = (ClampMin = "0", ClampMax = "1"))
+	float SellRefundFraction = 1.f;
 
 	UPROPERTY(Config, EditAnywhere, Category = "Minerals")
 	TSoftObjectPtr<UMineralCatalog> MineralCatalog;

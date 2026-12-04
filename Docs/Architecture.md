@@ -49,8 +49,8 @@ Use one **subsystem per topic** (e.g. `UMetaProgressionSubsystem`) instead of gr
 
 | | |
 |---|---|
-| **Owns** | The rules of a match: start, win/lose conditions, when a level-up happens, which enemies spawn. |
-| **May** | Spawn and possess pawns. Change GameState and PlayerState. Ask subsystems for data (e.g. permanent upgrades). |
+| **Owns** | The rules of a match: start, end of the run (`FinishRun`), what a death means (cargo wreck, respawn), when a level-up happens, which enemies spawn. |
+| **May** | Spawn and possess pawns. Change GameState and PlayerState. Ask subsystems for data. |
 | **Must not** | Create or update widgets (`CreateWidget`, `UpdatePlayerHUD`). Store data that clients need to see (that goes to GameState / PlayerState). Load SaveGames directly. |
 
 ### GameState
@@ -92,10 +92,11 @@ button. The focused `UGDTButton` shows its optional `FocusFrame` and the style's
 a row "Label < Value >" for a list of choices or a number range; Left/Right change the value while the row has
 focus, the arrows do it for the mouse, and the menu listens to `OnValueChanged`. No dropdowns or sliders in menus. Menu styles and textures live in
 `Content/GDTSurvivor/UI/Menu/`; designs are drafted first in `Tools/UIMockups`.
-Lists that depend on data are filled at runtime, never placed by hand: the upgrade shop creates one
-`WBP_ShopUpgradeRow` per permanent upgrade, the level-up selection one `WBP_LevelUpCard` per option (both
-`UGDTUpgradeButton`: icon, name, info line, level pips), the result board one `WBP_ResultMineralRow` per
-delivered mineral type (`UGDTResultBoardWidget`, color from `UMineralDefinition.Color`).
+Lists that depend on data are filled at runtime, never placed by hand: the level-up selection creates one
+`WBP_LevelUpCard` per option (`UGDTUpgradeButton`: icon, name, info line, level pips), the HUD one
+`WBP_WeaponIcon` per mounted weapon, the result board one `WBP_ResultMineralRow` per
+delivered mineral type (`UGDTResultBoardWidget`, color from `UMineralDefinition.Color`), and the hangar its three
+lists (`UCommonListView` with `WBP_HangarEntry` rows, see section 5c).
 Step-by-step: [Guides/AddingAUIAction.md](Guides/AddingAUIAction.md).
 
 ### Loading screen
@@ -123,7 +124,7 @@ Standalone and packaged builds.
 | **Must not** | Load SaveGames. Know about widgets. Decide win/lose (it reports `OnDeath`, the GameMode decides). |
 
 The stats component calculates every value as **base value + modifiers**. Each modifier has a source
-(level-up, permanent upgrade, later buffs), so the pawn never has to know where a bonus came from.
+(level-up, equipment, later buffs), so the pawn never has to know where a bonus came from.
 
 ### HUD and Widgets
 *Local only. Pure presentation.*
@@ -167,30 +168,33 @@ zones, enemy types, tiles. Code reads them; nobody hardcodes these values in gra
 
 | Data | Lifetime | Owner | Why there |
 |---|---|---|---|
-| Money, permanent upgrades | Forever | `UMetaProgressionSubsystem` | Must survive app restarts and all maps. |
+| Money, owned ships and items, loadout per ship, active ship (the hangar) | Forever | `UMetaProgressionSubsystem` | Must survive app restarts and all maps. |
+| Ship and loadout of the run | One run inside a level | PlayerState (`AShipPlayerState::Loadout`) | Sent once by the owning client (Server RPC), replicated so every machine shows the same ship. |
 | Settings: volumes, anti-aliasing, gamma | Forever | `UUserSettingsSubsystem` | Needed before any level is loaded. |
 | Settings: resolution, window mode, VSync, quality | Forever | Engine `UGameUserSettings` (only changed through `UUserSettingsSubsystem`) | The engine stores them in `GameUserSettings.ini` and applies them at startup. |
 | Highscores | Forever | Highscore subsystem | Shared by all runs, shown in menus. |
 | Current run (started, pilot name) | One run, across maps | `RunState` subsystem | Must survive the map change; the PlayerState is destroyed with the level. |
 | Experience, level, chosen level-ups, score | One run inside a level | PlayerState | Replicated to everyone (player list), survives pawn death. |
+| Carried and delivered minerals, deaths of the run | One run inside a level | PlayerState | Survives pawn death; the payout is computed from them. |
+| Payout of the run | End of the run | Computed by the GameMode (`GDTComputeRunPayout`), credited once by the owning `AShipPlayerController` into `UMetaProgressionSubsystem` | The hangar save is local to each player. |
 | Current health/shield, final combat values | One life | Pawn stats component | Belongs to the body in the world; recalculated from base + modifiers. |
 | Timer, objective, intensity | One match | GameState | Shared by all players, replicated. |
-| Match rules state (pending level-ups, spawn logic) | One match | GameMode | Only the server decides. |
+| Match rules state (pending level-ups, spawn logic, respawn timers, run ended) | One match | GameMode | Only the server decides. |
 | Widget-only state (open tab, hover) | While visible | Widget | Pure presentation. |
 
 ### Save slots
 
 | Slot | SaveGame class | Owner | Contents | Written when |
 |---|---|---|---|---|
-| `metaprogression` | `UMetaProgressionSaveGame` | `UMetaProgressionSubsystem` | Money, spent money, upgrade levels | Immediately on every change |
+| `metaprogression` | `UMetaProgressionSaveGame` (version 2) | `UMetaProgressionSubsystem` | `FGDTHangarState`: money, owned items, owned ships with their loadouts, active ship | Immediately on every change |
 | `runstate` | `URunStateSaveGame` | `URunStateSubsystem` | Player name | New game, name entered |
 | `usersettings` | `UUserSettingsSaveGame` | `UUserSettingsSubsystem` | Music/effects volume, anti-aliasing, gamma | Settings menu closed (only if something changed) |
 | `highscore` | `HighscoreSave` (BP) | → Highscore subsystem (planned) | Name + score list | Run finished |
 
 **Applying saved data at level start:** the subsystem only *provides* data. The owner of the value asks for it
-**once**, at a single, documented place, when it begins play: `UShipStatsComponent` takes the permanent upgrades.
-Loading the same slot in several classes leads to values overwriting each other (this happened with the
-permanent health/shield upgrades).
+**once**, at a single, documented place, when it begins play: the local `AShipPlayerController` sends the active
+loadout to the server (`ServerSetLoadout`). Loading the same slot in several classes leads to values overwriting
+each other (this happened with the old permanent health/shield upgrades).
 
 ---
 
@@ -198,18 +202,25 @@ permanent health/shield upgrades).
 
 ```
 UpgradeDefinition (Data Asset)          PlayerState                 Pawn: ShipStatsComponent
-  Stat = MaxHealth                        chosen level-ups  ──┐       base values
-  ValuePerStack = 5                                           ├──▶    + modifiers (source, stat, value)
-  MaxStacks = 10, Cost = 100           MetaProgression       ─┘       = current values ──event──▶ HUD
-  Name, Icon                             permanent upgrades
+  Effects: Stat, Additive, Multiplier     chosen level-ups  ──┐       base values (from the ship definition)
+  MaxLevelUpStacks                                            ├──▶    + modifiers (source, stat, value)
+  RequiredItemFamily, WeaponEffects    mounted items        ─┘       = current values ──event──▶ HUD
+  Name, Icon                             (equipment, 5c)
 ```
 
-- A level-up and a permanent upgrade use the **same definition and the same code path**; only the source differs.
+- Upgrades are level-ups only. Permanent progress comes from bought equipment (section 5c); equipment items
+  use the same `FUpgradeEffect` and the same modifier code path, with the source `Equipment`.
 - Adding a new upgrade = creating a `UUpgradeDefinition` asset with a unique `UpgradeId` and adding it to
   `DA_UpgradeCatalog` (+ a new `EShipStat` if it changes a new kind of value). Never change an existing
-  `UpgradeId`: save games store it. Step-by-step: [Guides/AddingAnUpgrade.md](Guides/AddingAnUpgrade.md).
+  `UpgradeId`. Step-by-step: [Guides/AddingAnUpgrade.md](Guides/AddingAnUpgrade.md).
+- An upgrade with a `RequiredItemFamily` (e.g. `Laser`) is only offered while an item of that family is mounted
+  (`UUpgradeDefinition::IsAvailableFor`). Its `WeaponEffects` (projectile count, spread, damage, fire interval)
+  apply once per stack to every mounted weapon of that family.
 - The ship's level-up modifiers are derived from the player state: `AShipPlayerState.OnUpgradesChanged` →
-  `APlayerSpaceShipPawn::HandleUpgradesChanged` → `UShipStatsComponent::SetModifiersForSource`.
+  `APlayerSpaceShipPawn::HandleUpgradesChanged` → `UShipStatsComponent::SetModifiersForSource` and
+  `UGDTWeaponMountComponent::SetWeaponEffects`.
+- Every projectile rolls a critical hit: `CritChance` (base 5 %) and `CritDamageMultiplier` (base 150 %) are stats;
+  `GDTRollDamage` decides, a critical projectile is drawn bigger (`AProjectileBase::CriticalScale`).
 - This model maps closely to the Gameplay Ability System (AttributeSet + GameplayEffects), which is planned
   for buffs and abilities later.
 
@@ -253,6 +264,65 @@ Tile map (designer)                    DA_MineralCatalog (designer)            T
   *which* minerals were delivered is counted.
 - Step-by-step: [Guides/MineralsAndTileAsteroids.md](Guides/MineralsAndTileAsteroids.md).
 
+## 5c. Ships and equipment (target model)
+
+```
+DA_EquipmentCatalog (designer)        UMetaProgressionSubsystem (hangar)      Level
+  Ships: DA_Ship_* (UGDTShipDefinition)   FGDTHangarState: money, owned items,   AShipPlayerController (owning client)
+    look, base values, slots+sockets        ships with loadouts, active ship       └─ ServerSetLoadout(active loadout)
+  Items: DA_Weapon_*, DA_Shield_* …       Buy/Sell/Mount/SetActiveShip           AShipPlayerState.Loadout (replicated)
+    (UGDTItemDefinition / Weapon…)        saved on every change                   └─ OnLoadoutChanged
+  StarterShip, StarterItems, money                                               APlayerSpaceShipPawn::ApplyLoadout
+                                                                                    mesh, UGDTWeaponMountComponent per weapon,
+                                                                                    base values + equipment modifiers
+```
+
+- **Definitions** are Data Assets listed in `DA_EquipmentCatalog` (Project Settings > Game > GDTSurvivor >
+  *Equipment Catalog*). A ship (`UGDTShipDefinition`) has base values (health, shield, thrust, turn speed, boost)
+  and slots (`FGDTShipSlot`: slot type + mesh socket). An item (`UGDTItemDefinition`) fits one slot type and has
+  stat `Effects`; a weapon (`UGDTWeaponDefinition`) adds the projectile, fire interval, damage, count, spread,
+  direction and the mount mesh. Items have a `Level` (1–3) and an `ItemFamily` that level-ups refer to.
+- **The hangar rules** live in the plain struct `FGDTHangarState` (tested without a world): items are owned as
+  counts, a mounted copy is still owned, the starter ship and the starter copies cannot be sold, selling refunds
+  `SellRefundFraction` (project settings) of the price, a run needs at least one weapon. `UMetaProgressionSubsystem`
+  wraps it, saves on every change and broadcasts. Console: `gdt.Hangar.AddMoney/Buy/Mount/Activate/Dump`.
+- **The hangar screen** (`WBP_Hangar`, C++ parent `UGDTHangarWidget`, opened by the ship menu's *Hangar* button as
+  the screen `WBP_HangarStack`): Shop left (every catalog item; Select buys), Equipped right (the slots of the shown
+  ship; Select unmounts), Storage along the bottom (free copies; Select mounts into
+  `FGDTHangarState::FindSlotForItem`, Sell = X / right click). `◀ Ship ▶` (or Tab Left/Right) pages through the
+  catalog ships: an owned ship becomes active, a foreign one shows a buy line. The rows are built by
+  `GDTBuildHangarLists` (`UI/GDTHangarEntry.h`); every click goes to `UMetaProgressionSubsystem`, and the screen
+  refreshes itself on `OnMetaProgressionChanged`. The ship menu's *Launch* needs a run and a weapon
+  (`UGDTUICondition_CanLaunch`); menus re-check button conditions when they are activated again.
+  Spec: [Specs/2026-12-04-hangar-ui-design.md](Specs/2026-12-04-hangar-ui-design.md).
+- **Into the level:** the owning client sends its active loadout once (`AShipPlayerController::ServerSetLoadout`).
+  The server sanitizes it (`AShipPlayerState::SanitizeLoadout`: unknown ids and wrong slot types are dropped)
+  and stores it in the replicated `AShipPlayerState::Loadout`; without one the starter loadout is used.
+- **On the ship:** `APlayerSpaceShipPawn::ApplyLoadout` runs on every machine when the loadout changes. It sets
+  the look (`UGDTShipDefinition::ApplyLook`: own mesh nose +X at `MeshScale`, or the Blueprint mesh resized by
+  `MeshScale`; `MaterialOverrides` per slot), creates one `UGDTWeaponMountComponent` per mounted weapon at the slot's socket
+  (visible on every machine), and on the server sets the base values and the `Equipment` stat modifiers.
+- **Firing:** every mount fires on its own cooldown, all at the same time, from its `Muzzle` socket
+  (`UGDTWeaponMountComponent::GetShotOrigin`); a mount without a ship socket (Blueprint mesh) fires from just in
+  front of the nose (`APlayerSpaceShipPawn::GetNoseLocation`, gap `MuzzleDistanceFromHull`), because
+  `BP_Projectile` damages whatever it overlaps, its own ship included. The pattern
+  comes from `UGDTWeaponDefinition::GetShotYaws` (forward fan or both sides). Projectiles ignore their owner.
+- The HUD shows one `WBP_WeaponIcon` per mount (`UPlayerHUDWidget` → `WeaponRow`, rebuilt on
+  `APlayerSpaceShipPawn::OnWeaponsChanged`).
+- **Death and respawn:** a destroyed ship does not end the run. `AShipGameModeBase::HandleShipDeath` (on
+  `UShipStatsComponent.OnDeath`) counts the death (`AShipPlayerState::AddDeath`), drops the carried minerals as an
+  `AGDTCargoWreck` (`CargoWreckClass` = `BP_CargoWreck`; no cargo, no wreck) and respawns the player at the
+  PlayerStart after `RespawnDelay` (3 s) with the same loadout, full values and level-ups. The new ship is
+  protected for `RespawnInvulnerability` (2 s, `APlayerSpaceShipPawn::StartSpawnProtection`) and blinks meanwhile.
+  Any living player ship that touches a wreck takes its cargo; the HUD arrow `WreckArrow` points at the nearest one.
+- **End of the run and payout:** the time limit calls `AShipGameModeBase::FinishRun` (only the first call counts:
+  no more respawns). Each player gets `GDTComputeRunPayout(delivered value, deaths, PayoutMalusPerDeath)` = the
+  delivered value minus 10 % per death (at most 100 %) via `AShipPlayerController::ClientShowResults`, which
+  credits it once to the hangar money and opens the result board (`DeathsText`, `PayoutText`). The tuning values
+  are on `BP_GameMode_Base` > Death.
+- Spec: [Specs/HangarAndEquipment.md](Specs/HangarAndEquipment.md). Step-by-step:
+  [Guides/AddingAShip.md](Guides/AddingAShip.md), [Guides/AddingEquipment.md](Guides/AddingEquipment.md).
+
 ---
 
 ## 6. Naming and placement
@@ -269,11 +339,12 @@ Tile map (designer)                    DA_MineralCatalog (designer)            T
   | `Combat/` | Projectiles and damage |
   | `Enemies/` | Enemy behaviour, spawning |
   | `Upgrades/` | Upgrade definitions and catalog |
+  | `Equipment/` | Ship, item and weapon definitions, equipment catalog |
   | `Minerals/` | Mineral definitions, catalog with sizes and zones |
   | `Progression/` | Meta progression and the current run: subsystems and their save games |
   | `UserSettings/` | Player settings (audio, graphics): subsystem and its save game |
   | `Objectives/` | Level objectives |
-  | `World/` | Endless map tiles, mineral asteroids and other level actors |
+  | `World/` | Endless map tiles, mineral asteroids, cargo wrecks and other level actors |
   | `UI/` | C++ parents of widgets |
 
   New classes go into the folder of their feature; a new feature gets a new folder (on both sides). Do not name a
@@ -294,20 +365,21 @@ Tile map (designer)                    DA_MineralCatalog (designer)            T
 
 Known places that do not follow this document yet, in planned order:
 
-- [x] **Stats are spread over four places** → `UShipStatsComponent` on the player ship (health, shield incl. recharge, fire rate, damage, pickup range; level-up and permanent upgrades as modifiers). The standard enemy ship has its health in `AGDTEnemy`; turret and mine still use `BP_HealthComponent`.
+- [x] **Stats are spread over four places** → `UShipStatsComponent` on the player ship (health, shield incl. recharge, fire rate, damage, pickup range; level-ups and equipment as modifiers). The standard enemy ship has its health in `AGDTEnemy`; turret and mine still use `BP_HealthComponent`.
 - [x] **HUD is updated from outside** → `UPlayerHUDWidget` (parent of `WBP_HUD`) listens to `UShipStatsComponent` (health, shield) and `AShipPlayerState` (score, level, experience, upgrade list). `UpdatePlayerHUD` / `UpdateLevelHUD` are gone.
-- [x] **Upgrades are hardcoded** → one `UUpgradeDefinition` per upgrade in `Core/Upgrades/`, listed in `DA_UpgradeCatalog` (set in Project Settings > Game > GDTSurvivor). Level-up choice, permanent shop, HUD list and ship stats all read the definitions; `EUpgradeType` and the byte/if-chains are gone.
+- [x] **Upgrades are hardcoded** → one `UUpgradeDefinition` per upgrade in `Core/Upgrades/`, listed in `DA_UpgradeCatalog` (set in Project Settings > Game > GDTSurvivor). Level-up choice, HUD list and ship stats all read the definitions; `EUpgradeType` and the byte/if-chains are gone.
 - [x] **`state` slot was loaded and written by eight Blueprints** → `URunStateSubsystem` (slot `runstate`). Menus call it. (The campaign levels and their carried score/health are gone; only the endless mode is left.)
 - [x] **Settings save was a Blueprint SaveGame loaded by `WBP_Settings` and the main menu level Blueprints** → `UUserSettingsSubsystem` (slot `usersettings`) applies volumes, anti-aliasing and gamma at startup and on every map; graphics stay in `UGameUserSettings`. `USettingsMenuWidget` (parent of `WBP_Settings`) only shows and forwards values. The settings menu is pushed onto `WBP_MainMenuStack`'s `MenuStack` and closes with `DeactivateWidget`.
 - [ ] **Highscore save is a Blueprint SaveGame** (`HighscoreSave`) loaded by several widgets and the GameMode. → Highscore subsystem.
-- [x] **GameMode creates widgets** → `AShipPlayerController` (parent of `BP_SpaceShipPC`) creates HUD and tutorial, shows the pause menu, queues the level-up selection on `AShipPlayerState.OnLevelUp`, and shows the result board at the end of a match. The GameMode only calls `ShowResultsForAllPlayers`. The weapon icon follows `APlayerSpaceShipPawn.OnWeaponChanged`.
+- [x] **GameMode creates widgets** → `AShipPlayerController` (parent of `BP_SpaceShipPC`) creates HUD and tutorial, shows the pause menu, queues the level-up selection on `AShipPlayerState.OnLevelUp`, and shows the result board at the end of a match. The GameMode only calls `ClientShowResults` (from `FinishRun`). The HUD weapon row follows `APlayerSpaceShipPawn.OnWeaponsChanged`.
 - [x] **Objective HUD was created and updated by the GameMode; objective types were told apart by casts** → `AObjective` (parent of `BP_ObjectiveBase`; children only set data: counted event, can complete, texts), active objective in `AShipGameState`, `UObjectiveHUDWidget` (parent of `WBP_HUD_Objective`) listens to both. The GameMode reports `ReportObjectiveEvent(MineralCollected / EnemyDestroyed)`. Step-by-step: [Guides/AddingAnObjective.md](Guides/AddingAnObjective.md).
-- [x] **The pawn decided the defeat** → `AShipGameModeBase` (parent of `BP_GameMode_Base`) listens to every player ship's `UShipStatsComponent.OnDeath` and calls `OnPlayerShipDestroyed` (Blueprint) one frame later.
-- [x] **Input lived on the pawn** → interface input (pause, tutorial, player list) is `IMC_Interface` with `IA_Pause`, `IA_ToggleTutorial`, `IA_TogglePlayerList`, added and bound by `AShipPlayerController`, so it works without a ship. Ship controls stay on the pawn (`IMC_ControllerMapping`): `IA_Move` is a screen direction (WASD, arrows, left stick); the ship turns towards it and thrusts only along its nose. `IA_Boost` (held: Shift, B) multiplies the thrust and scales the thruster flames. It uses boost energy (on the pawn, `OnBoostEnergyChanged` → HUD bar `PROG_Boost`); when empty, boost is locked until the energy is full again. There is no fire button: the pawn fires its current weapon automatically, the weapon decides the direction (standard: straight ahead). *The player list widget itself is still owned by `BP_SpaceShipPC` (`OnTogglePlayerList`); it moves to C++ with the `PlayerArray` item.*
+- [x] **The pawn decided the defeat** → `AShipGameModeBase` (parent of `BP_GameMode_Base`) listens to every player ship's `UShipStatsComponent.OnDeath` and decides what the death means in C++: a death no longer ends the run, it drops a cargo wreck and respawns the ship (section 5c). The run ends only through `FinishRun`.
+- [x] **Input lived on the pawn** → interface input (pause, tutorial, player list) is `IMC_Interface` with `IA_Pause`, `IA_ToggleTutorial`, `IA_TogglePlayerList`, added and bound by `AShipPlayerController`, so it works without a ship. Ship controls stay on the pawn (`IMC_ControllerMapping`): `IA_Move` is a screen direction (WASD, arrows, left stick); the ship turns towards it and thrusts only along its nose. `IA_Boost` (held: Shift, B) multiplies the thrust and scales the thruster flames. It uses boost energy (on the pawn, `OnBoostEnergyChanged` → HUD bar `PROG_Boost`); when empty, boost is locked until the energy is full again. There is no fire button and no weapon switch: every mounted weapon fires automatically, the weapon decides the direction (section 5c). *The player list widget itself is still owned by `BP_SpaceShipPC` (`OnTogglePlayerList`); it moves to C++ with the `PlayerArray` item.*
 - [ ] **`GameState.ALL_PCs` stores PlayerControllers.** → use `PlayerArray`.
 - [ ] **`GetPlayerPawn(0)` in gameplay code** (GameMode, components, pickups). → owner / instigator.
 - [x] **Score lives in `BP_ScoreComponent` on the pawn** → `AShipPlayerState.AddScore`; pickups reward the overlapping player via `GetShipPlayerState(Actor)`.
 - [x] Meta progression in a GameInstance subsystem with its own save slot.
+- [x] **One weapon at a time (`CurrentWeapon` int, weapon switch) and a permanent upgrade shop** → equipment and hangar (section 5c): ships and items as Data Assets, `FGDTHangarState` in `UMetaProgressionSubsystem`, loadout via `AShipPlayerState`, one `UGDTWeaponMountComponent` per weapon. The hangar screen in `Ship_Menu` (`WBP_Hangar`) replaces the old upgrade shop.
 - [ ] **Most classes have no `GDT` prefix yet** (`UShipStatsComponent`, `AShipPlayerController` …). New classes
   use it; the existing ones are renamed together in one step with `+ClassRedirects`. Done so far: `AGDTWaveTrigger`,
   `UGDTSurvivorSettings`, `UGDTManualWidget`, `UGDTInputMethodSwitcher`, `UGDTControlHintRow`.

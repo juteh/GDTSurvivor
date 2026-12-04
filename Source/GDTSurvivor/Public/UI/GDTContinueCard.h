@@ -37,9 +37,9 @@ protected:
 	UPROPERTY(EditAnywhere, Category = "Continue Card")
 	FText MoneyFormat = NSLOCTEXT("GDTContinueCard", "MoneyFormat", "{Money} CR");
 
-	// {Count} = all bought upgrade levels together.
+	// {Ship} = name of the active ship, {Count} = all owned items (mounted ones included).
 	UPROPERTY(EditAnywhere, Category = "Continue Card")
-	FText UpgradeCountFormat = NSLOCTEXT("GDTContinueCard", "UpgradeCountFormat", "{Count} upgrades");
+	FText UpgradeCountFormat = NSLOCTEXT("GDTContinueCard", "UpgradeCountFormat", "{Ship}");
 
 private:
 	UFUNCTION()

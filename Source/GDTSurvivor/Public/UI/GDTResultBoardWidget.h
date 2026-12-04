@@ -50,6 +50,10 @@ class GDTSURVIVOR_API UGDTResultBoardWidget : public UGDTMenuWidget
 {
 	GENERATED_BODY()
 
+public:
+	// Empty without deaths (the line is hidden then).
+	static FText FormatDeathsLine(const FText& Format, int32 Deaths, int32 MalusPercent);
+
 protected:
 	virtual void NativeConstruct() override;
 
@@ -68,4 +72,18 @@ protected:
 
 	UPROPERTY(EditAnywhere, Category = "Result")
 	FText TotalFormat = NSLOCTEXT("GDTResultBoard", "Total", "{0} CR");
+
+	// Deaths of this run and the payout malus they cost. Hidden without deaths.
+	UPROPERTY(BlueprintReadOnly, Category = "Result", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> DeathsText;
+
+	UPROPERTY(EditAnywhere, Category = "Result")
+	FText DeathsFormat = NSLOCTEXT("GDTResultBoard", "Deaths", "{0} deaths: -{1} %");
+
+	// Money credited to the hangar: total value minus the death malus.
+	UPROPERTY(BlueprintReadOnly, Category = "Result", meta = (BindWidgetOptional))
+	TObjectPtr<UTextBlock> PayoutText;
+
+	UPROPERTY(EditAnywhere, Category = "Result")
+	FText PayoutFormat = NSLOCTEXT("GDTResultBoard", "Payout", "Payout {0} CR");
 };

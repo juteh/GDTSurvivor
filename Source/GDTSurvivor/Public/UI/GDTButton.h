@@ -27,6 +27,10 @@ class GDTSURVIVOR_API UGDTButton : public UCommonButtonBase
 {
 	GENERATED_BODY()
 
+public:
+	// Re-checks EnabledCondition (menus call it when they become active again).
+	void RefreshEnabled();
+
 protected:
 	virtual void NativeConstruct() override;
 	virtual void NativeOnClicked() override;

@@ -11,10 +11,7 @@ void UGDTButton::NativeConstruct()
 {
 	Super::NativeConstruct();
 
-	if (EnabledCondition)
-	{
-		SetIsEnabled(EnabledCondition->IsMet(*this));
-	}
+	RefreshEnabled();
 	UpdateFocusFrame();
 	NativeOnCurrentTextStyleChanged();
 }
@@ -115,5 +112,13 @@ void UGDTButton::NativeOnClicked()
 	else
 	{
 		UE_LOG(LogTemp, Warning, TEXT("%s has a click action but is not inside a UGDTMenuWidget."), *GetPathName());
+	}
+}
+
+void UGDTButton::RefreshEnabled()
+{
+	if (EnabledCondition)
+	{
+		SetIsEnabled(EnabledCondition->IsMet(*this));
 	}
 }

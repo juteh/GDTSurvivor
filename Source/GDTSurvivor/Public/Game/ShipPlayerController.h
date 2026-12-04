@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "GameFramework/PlayerController.h"
+#include "Progression/GDTHangarState.h"
 #include "ShipPlayerController.generated.h"
 
 class UInputAction;
@@ -22,12 +23,13 @@ class GDTSURVIVOR_API AShipPlayerController : public APlayerController
 	GENERATED_BODY()
 
 public:
-	// Called by the GameMode (server) when the match is over: every player sees the result board.
-	UFUNCTION(BlueprintCallable, Category = "Screens", meta = (WorldContext = "WorldContextObject"))
-	static void ShowResultsForAllPlayers(const UObject* WorldContextObject);
-
+	// Sent by AShipGameModeBase::FinishRun: credits the payout to the hangar money (once) and shows the result board.
 	UFUNCTION(Client, Reliable)
-	void ClientShowResults();
+	void ClientShowResults(int32 Payout, int32 MalusPercent);
+
+	// Payout and death malus of the finished run (0 before the end).
+	int32 GetRunPayout() const { return RunPayout; }
+	int32 GetRunMalusPercent() const { return RunMalusPercent; }
 
 	UFUNCTION(BlueprintCallable, Category = "Screens")
 	void ShowPauseMenu();
@@ -38,6 +40,11 @@ public:
 	// Called by the level-up selection after an option was chosen or skipped.
 	UFUNCTION(BlueprintCallable, Category = "Screens")
 	void CloseLevelUpSelection();
+
+	// The owning client's active hangar loadout for this run (sent once at begin play). The server checks
+	// it against the catalog (AShipPlayerState::SetLoadout).
+	UFUNCTION(Server, Reliable)
+	void ServerSetLoadout(const FGDTShipLoadout& Loadout);
 
 protected:
 	virtual void BeginPlay() override;
@@ -102,6 +109,12 @@ private:
 
 	// Level-ups that still wait for a selection (several can happen before the first one is closed).
 	int32 PendingLevelUps = 0;
+
+	int32 RunPayout = 0;
+	int32 RunMalusPercent = 0;
+
+	// The payout of this run was credited (results can only arrive once per run, but never pay twice).
+	bool bRunPaidOut = false;
 
 	bool bBoundToPlayerState = false;
 };

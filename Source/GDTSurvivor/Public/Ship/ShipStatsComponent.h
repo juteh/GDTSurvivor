@@ -2,6 +2,7 @@
 
 #include "CoreMinimal.h"
 #include "Components/ActorComponent.h"
+#include "Equipment/GDTEquipmentTypes.h"
 #include "ShipStatsComponent.generated.h"
 
 // Values of the player ship that upgrades (and later buffs) can change.
@@ -20,6 +21,16 @@ enum class EShipStat : uint8
 	DamageBonus,
 	// Multiplier on the pickup radius of XP shards and minerals.
 	PickupRangeMultiplier,
+	// Chance (0..1) that a projectile deals critical damage.
+	CritChance,
+	// Damage multiplier of a critical hit.
+	CritDamageMultiplier,
+	// Acceleration along the nose at full input (cm/s²); base from the ship definition.
+	Thrust,
+	// Fastest turn rate (degrees per second); base from the ship definition.
+	MaxTurnSpeed,
+	// Base from the ship definition.
+	MaxBoostEnergy,
 
 	Count UMETA(Hidden)
 };
@@ -48,15 +59,16 @@ DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnShipResourceChanged, float, Curr
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_TwoParams(FOnShipStatChanged, EShipStat, Stat, float, NewValue);
 class UShipStatsComponent;
 DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnShipDeath, UShipStatsComponent*, Stats);
+DECLARE_DYNAMIC_MULTICAST_DELEGATE_OneParam(FOnShipInvulnerabilityChanged, bool, bInvulnerable);
 
 /**
  * Single owner of the player ship's combat values: health, shield (incl. recharge), fire rate,
- * damage bonus and pickup range. Every stat is a base value plus modifiers from different
- * sources (level-ups, permanent upgrades, later buffs). Listeners (HUD, pawn) react to events;
+ * damage bonus, crit, pickup range and the engine values. Every stat is a base value plus modifiers
+ * from different sources (equipment, level-ups, later buffs). Listeners (HUD, pawn) react to events;
  * nobody else stores a copy of these values. See Docs/Architecture.md.
  *
- * On BeginPlay this applies the permanent upgrades (UMetaProgressionSubsystem).
- * Level-up modifiers are pushed by the owning pawn whenever the player state's chosen upgrades change.
+ * The owning pawn sets the ship's base values and the equipment modifiers when its loadout is applied,
+ * and pushes the level-up modifiers whenever the player state's chosen upgrades change.
  */
 UCLASS(ClassGroup = (GDTSurvivor), meta = (BlueprintSpawnableComponent))
 class GDTSURVIVOR_API UShipStatsComponent : public UActorComponent
@@ -69,7 +81,10 @@ public:
 	virtual void GetLifetimeReplicatedProps(TArray<FLifetimeProperty>& OutLifetimeProps) const override;
 
 	static const FName LevelUpSource;
-	static const FName PermanentSource;
+	static const FName EquipmentSource;
+
+	// Server: base values of the ship (from its definition). Recalculates every stat; the first call fills health and shield.
+	void SetBaseValues(const FGDTShipBaseValues& Values);
 
 	// Stats
 
@@ -104,8 +119,14 @@ public:
 	UFUNCTION(BlueprintPure, Category = "Stats")
 	bool IsDead() const { return Health <= 0.f; }
 
+	// Server: while invulnerable (spawn protection) incoming damage is ignored.
+	void SetInvulnerable(bool bInInvulnerable);
+
+	UFUNCTION(BlueprintPure, Category = "Stats")
+	bool IsInvulnerable() const { return bInvulnerable; }
+
 	// The shield absorbs damage first, the rest goes to health. Restarts the shield recharge.
-	// Returns true if this hit killed the ship.
+	// Returns true if this hit killed the ship. Ignored while invulnerable.
 	UFUNCTION(BlueprintCallable, Category = "Stats")
 	bool ApplyIncomingDamage(float Damage);
 
@@ -133,23 +154,36 @@ public:
 	UPROPERTY(BlueprintAssignable, Category = "Stats")
 	FOnShipDeath OnDeath;
 
+	// Spawn protection started or ended (on every machine).
+	UPROPERTY(BlueprintAssignable, Category = "Stats")
+	FOnShipInvulnerabilityChanged OnInvulnerabilityChanged;
+
 protected:
 	virtual void OnRegister() override;
 	virtual void BeginPlay() override;
 
 	// Base values, before any modifier.
 
-	UPROPERTY(EditDefaultsOnly, Category = "Stats|Base", meta = (ClampMin = "1"))
-	float BaseMaxHealth = 100.f;
-
-	UPROPERTY(EditDefaultsOnly, Category = "Stats|Base", meta = (ClampMin = "0"))
-	float BaseMaxShield = 100.f;
-
 	UPROPERTY(EditDefaultsOnly, Category = "Stats|Base", meta = (ClampMin = "0"))
 	float BaseShieldRegenDelay = 3.f;
 
 	UPROPERTY(EditDefaultsOnly, Category = "Stats|Base", meta = (ClampMin = "0.01"))
 	float BaseShieldRegenInterval = 0.1f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Stats|Base", meta = (ClampMin = "0", ClampMax = "1"))
+	float BaseCritChance = 0.05f;
+
+	UPROPERTY(EditDefaultsOnly, Category = "Stats|Base", meta = (ClampMin = "1"))
+	float BaseCritDamageMultiplier = 1.5f;
+
+	// Health, shield and engine values until SetBaseValues is called with the ship definition's values.
+	UPROPERTY(EditDefaultsOnly, Category = "Stats|Base")
+	FGDTShipBaseValues ShipBaseValues;
+
+public:
+	// Current value of a resource (health, shield, boost) after its maximum changed: a higher maximum fills it by
+	// the increase (like a bigger tank), a lower one only clamps it.
+	static float GetCurrentForNewMaximum(float Current, float OldMaximum, float NewMaximum);
 
 private:
 	float GetBaseValue(EShipStat Stat) const;
@@ -160,8 +194,6 @@ private:
 	void RecalculateStat(EShipStat Stat);
 
 	void RecalculateStats(const TSet<EShipStat>& Stats);
-
-	void ApplyPermanentUpgrades();
 
 	void SetHealth(float NewHealth);
 	void SetShield(float NewShield);
@@ -174,6 +206,9 @@ private:
 
 	UFUNCTION()
 	void OnRep_Shield();
+
+	UFUNCTION()
+	void OnRep_Invulnerable();
 
 	TArray<FShipStatModifier> Modifiers;
 
@@ -191,6 +226,12 @@ private:
 
 	UPROPERTY(ReplicatedUsing = OnRep_Shield)
 	float MaxShield = 0.f;
+
+	UPROPERTY(ReplicatedUsing = OnRep_Invulnerable)
+	bool bInvulnerable = false;
+
+	// Server: SetBaseValues was called once (only the first call fills health and shield).
+	bool bBaseValuesApplied = false;
 
 	FTimerHandle ShieldRechargeTimer;
 };

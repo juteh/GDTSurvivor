@@ -6,6 +6,7 @@
 #include "CommonTextBlock.h"
 #include "Game/GDTMenuPlayerController.h"
 #include "UI/Actions/GDTUIAction.h"
+#include "UI/GDTButton.h"
 #include "UI/GDTMenuRootWidget.h"
 
 void UGDTMenuWidget::RunAction(const UGDTUIAction& Action)
@@ -74,6 +75,18 @@ void UGDTMenuWidget::NativeOnActivated()
 
 	// A closing action disabled the menu; a stack can show the same instance again.
 	SetIsEnabled(true);
+
+	// Conditions may have changed while another menu was on top (e.g. a weapon mounted in the hangar).
+	if (WidgetTree)
+	{
+		WidgetTree->ForEachWidget([](UWidget* Widget)
+		{
+			if (UGDTButton* Button = Cast<UGDTButton>(Widget))
+			{
+				Button->RefreshEnabled();
+			}
+		});
+	}
 
 	if (UWidgetAnimation* Animation = FindOpenAnimation())
 	{
